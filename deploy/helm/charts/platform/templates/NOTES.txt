@@ -61,3 +61,17 @@ Then access it locally at:
 
   http://localhost:<local-port>
 {{- end }}
+{{- if dig "kuberay" "install" false (.Values.global | default dict) }}
+
+KubeRay: the bundled kuberay-operator watches all namespaces by default. Helm creates its CRDs only
+when this release is first installed and never upgrades them.
+{{- if .Release.IsUpgrade }}
+Create the CRDs before you turn on global.kuberay.install for an existing release. If this upgrade
+turned it on without them, create them now, then restart the Dynamo operator so that it detects
+the RayJob API:
+
+  kubectl create -k "github.com/ray-project/kuberay/ray-operator/config/crd?ref=v{{ index .Chart.Annotations "dynamo.nvidia.com/kuberay-version" }}"
+{{- end }}
+Before an upgrade that bundles a newer KubeRay, replace the CRDs with that version's using
+`kubectl replace -k`.
+{{- end }}

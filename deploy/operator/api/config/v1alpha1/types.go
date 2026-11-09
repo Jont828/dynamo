@@ -172,6 +172,8 @@ type OrchestratorConfiguration struct {
 	KaiScheduler KaiSchedulerConfiguration `json:"kaiScheduler"`
 	// VolcanoScheduler configuration
 	VolcanoScheduler VolcanoSchedulerConfiguration `json:"volcanoScheduler"`
+	// KubeRay configuration
+	KubeRay KubeRayConfiguration `json:"kubeRay"`
 }
 
 // GroveConfiguration holds Grove orchestrator settings.
@@ -198,6 +200,19 @@ type KaiSchedulerConfiguration struct {
 // VolcanoSchedulerConfiguration holds Volcano scheduler settings.
 type VolcanoSchedulerConfiguration struct {
 	// EXPERIMENTAL: Enabled controls Volcano scheduler integration for Grove PodCliqueSets.
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
+// KubeRayConfiguration holds KubeRay integration settings.
+//
+// NOTE: auto-detection only verifies that the ray.io/v1 RayJob API is served.
+// It does not verify that a KubeRay controller is running.
+type KubeRayConfiguration struct {
+	// EXPERIMENTAL: Enabled overrides auto-detection of the ray.io/v1 RayJob API.
+	// nil = auto-detect. Unlike other orchestrators, setting true does not stop
+	// the operator when the API is not served at startup: the integration stays
+	// disabled and the operator logs an error. Install the KubeRay CRDs and
+	// restart the operator to enable it.
 	Enabled *bool `json:"enabled,omitempty"`
 }
 

@@ -10,13 +10,13 @@ subtitle: Full Kubernetes CRD + operator-config API reference, generated from th
 > [!WARNING]
 > **Auto-generated from source.** This page is regenerated from the Dynamo operator CRDs by `docs/fern/scripts/gen_kubernetes_api.py` and covers **every** type across all three API packages: the deprecated `nvidia.com/v1alpha1` surface, the supported `nvidia.com/v1beta1` surface, and the operator's own `operator.config.dynamo.nvidia.com/v1alpha1` configuration. The trimmed [DGD](dynamo-graph-deployment.mdx), [DGDR](dynamo-graph-deployment-request.mdx), and [DCD](dynamo-component-deployment.mdx) references cover only user-facing `v1beta1` fields. To edit the surface, change the Go types under `deploy/operator/api/` and let CI regenerate this page.
 
-Dynamo publishes 4 Kubernetes API packages with 219 typed CRD and config sections.
+Dynamo publishes 4 Kubernetes API packages with 220 typed CRD and config sections.
 
 <CardGroup cols={3}>
 <Card title="nvidia.com/v1alpha1" href="#nvidia-com-v1alpha1">74 types</Card>
 <Card title="nvidia.com/v1beta1" href="#nvidia-com-v1beta1">76 types</Card>
 <Card title="nvidia.com/v1beta2" href="#nvidia-com-v1beta2">40 types</Card>
-<Card title="operator.config.dynamo.nvidia.com/v1alpha1" href="#operator-config-dynamo-nvidia-com-v1alpha1">29 types</Card>
+<Card title="operator.config.dynamo.nvidia.com/v1alpha1" href="#operator-config-dynamo-nvidia-com-v1alpha1">30 types</Card>
 </CardGroup>
 
 <div id="nvidia-com-v1alpha1" />
@@ -5925,6 +5925,21 @@ Enabled overrides auto-detection. nil = auto-detect.
 </ParamField>
 </Accordion>
 
+<Accordion id="kuberayconfiguration" title="KubeRayConfiguration">
+KubeRayConfiguration holds KubeRay integration settings.
+
+NOTE: auto-detection only verifies that the ray.io/v1 RayJob API is served.
+It does not verify that a KubeRay controller is running.
+
+
+**Kind:** `type`
+**Appears in:** [OrchestratorConfiguration](#orchestratorconfiguration)
+
+<ParamField path="enabled" type="boolean">
+EXPERIMENTAL: Enabled overrides auto-detection of the ray.io/v1 RayJob API. nil = auto-detect. Unlike other orchestrators, setting true does not stop the operator when the API is not served at startup: the integration stays disabled and the operator logs an error. Install the KubeRay CRDs and restart the operator to enable it.
+</ParamField>
+</Accordion>
+
 <Accordion id="lpxconfiguration" title="LPXConfiguration">
 LPXConfiguration holds LPX scheduler integration and model-registry settings.
 
@@ -6180,6 +6195,11 @@ See [KaiSchedulerConfiguration](#kaischedulerconfiguration).
 <ParamField path="volcanoScheduler" type="VolcanoSchedulerConfiguration">
 VolcanoScheduler configuration
 See [VolcanoSchedulerConfiguration](#volcanoschedulerconfiguration).
+</ParamField>
+
+<ParamField path="kubeRay" type="KubeRayConfiguration">
+KubeRay configuration
+See [KubeRayConfiguration](#kuberayconfiguration).
 </ParamField>
 </Accordion>
 

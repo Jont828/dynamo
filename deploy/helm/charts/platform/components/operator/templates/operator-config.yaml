@@ -64,6 +64,9 @@ data:
         {{- if and .Values.dynamo.groveTerminationDelay (ne (.Values.dynamo.groveTerminationDelay | toString) "15m") }}
         terminationDelay: {{ .Values.dynamo.groveTerminationDelay | quote }}
         {{- end }}
+      {{- $kubeRay := dig "kuberay" dict (.Values.global | default dict) }}
+      kubeRay:
+        enabled: {{ or ($kubeRay.enabled | default false) ($kubeRay.install | default false) }}
     {{- $natsAddr := "" }}
     {{- if .Values.natsAddr }}
       {{- $natsAddr = .Values.natsAddr }}

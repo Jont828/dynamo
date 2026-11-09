@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+suite: standalone KubeRay configuration
+templates:
+  - templates/operator-config.yaml
+  - templates/validate-values.yaml
+tests:
+  - it: leaves KubeRay disabled when global values are absent, as after helm upgrade --reuse-values from an older release
+    template: templates/operator-config.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: '(?m)^  kubeRay:\n    enabled: false$'
+  - it: leaves KubeRay disabled when global.kuberay sets neither switch
+    template: templates/operator-config.yaml
+    set: {global.kuberay: {}}
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: '(?m)^  kubeRay:\n    enabled: false$'
+  - it: enables KubeRay with an externally installed KubeRay
+    template: templates/operator-config.yaml
+    set: {global.kuberay.enabled: true}
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: '(?m)^  kubeRay:\n    enabled: true$'
+  - it: rejects install-only KubeRay settings without a parent chart
+    template: templates/validate-values.yaml
+    set: {global.kuberay.install: true}
+    asserts:
+      - failedTemplate:
+          errorPattern: "the standalone dynamo-operator chart cannot install KubeRay"
+  - it: accepts install together with an externally enabled KubeRay
+    template: templates/validate-values.yaml
+    set: {global.kuberay.install: true, global.kuberay.enabled: true}
+    asserts:
+      - notFailedTemplate: {}
+  - it: rejects a string KubeRay switch, which templates treat as true
+    template: templates/validate-values.yaml
+    set: {global.kuberay.enabled: "false", global.kuberay.install: true}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'global\.kuberay\.enabled must be true or false, not the string "false"'

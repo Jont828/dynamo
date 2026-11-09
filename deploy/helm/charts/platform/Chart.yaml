@@ -26,6 +26,12 @@ home: https://nvidia.com
 annotations:
   # One scalar drives both the bundled dependency and the external-Grove preflight.
   dynamo.nvidia.com/grove-version: &groveVersion v0.2.0-beta1
+  # Bundled KubeRay chart. When it changes, also update the KubeRay CRD commands in README.md.gotmpl
+  # and docs/fern/pages/kubernetes/installation/install-dynamo.md (tests/test_kuberay_version.py checks both).
+  dynamo.nvidia.com/kuberay-version: &kuberayVersion 1.7.1
+  # Oldest external KubeRay the preflight accepts. Kept separate from the bundled version so a
+  # bundled bump does not force external upgrades; it must not exceed the bundled version.
+  dynamo.nvidia.com/kuberay-min-version: 1.7.0
 dependencies:
   - name: dynamo-operator
     version: 1.7.0
@@ -50,6 +56,10 @@ dependencies:
     version: *groveVersion
     repository: oci://ghcr.io/ai-dynamo/grove
     condition: global.grove.install
+  - name: kuberay-operator
+    version: *kuberayVersion
+    repository: https://ray-project.github.io/kuberay-helm/
+    condition: global.kuberay.install
   - name: snapshot
     version: 0.2.0
     repository: oci://ghcr.io/ai-dynamo/snapshot

@@ -38,6 +38,28 @@ Set global.grove.enabled=true to use an externally installed Grove operator.
 ` }}
 {{- end }}
 
+{{/*
+  Only the platform chart can install KubeRay; a standalone operator chart must enable an external KubeRay.
+  Both switches must be booleans: a string such as "false" is truthy in templates.
+*/}}
+
+{{- $kubeRay := dig "kuberay" dict (.Values.global | default dict) }}
+{{- range $key := list "install" "enabled" }}
+  {{- $value := index $kubeRay $key }}
+  {{- if not (or (kindIs "bool" $value) (kindIs "invalid" $value)) }}
+    {{- fail (printf `
+CONFIGURATION ERROR: global.kuberay.%s must be true or false, not the %s %s.
+Set it with --set rather than --set-string, and do not quote it in a values file.
+` $key (kindOf $value) (toJson $value)) }}
+  {{- end }}
+{{- end }}
+{{- if and .Chart.IsRoot ($kubeRay.install | default false) (not ($kubeRay.enabled | default false)) }}
+  {{- fail `
+CONFIGURATION ERROR: the standalone dynamo-operator chart cannot install KubeRay.
+Install KubeRay separately and set global.kuberay.enabled=true, or install the dynamo-platform chart.
+` }}
+{{- end }}
+
 {{/* ---- NATS toggle (moved to global.nats.install) ---- */}}
 
 {{- if and (hasKey .Values "nats") (hasKey .Values.nats "enabled") }}

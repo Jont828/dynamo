@@ -4298,6 +4298,25 @@ _Appears in:_
 
 
 
+#### KubeRayConfiguration
+
+
+
+KubeRayConfiguration holds KubeRay integration settings.
+
+NOTE: auto-detection only verifies that the ray.io/v1 RayJob API is served.
+It does not verify that a KubeRay controller is running.
+
+
+
+_Appears in:_
+- [OrchestratorConfiguration](#orchestratorconfiguration)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `enabled` _boolean_ | EXPERIMENTAL: Enabled overrides auto-detection of the ray.io/v1 RayJob API.<br />nil = auto-detect. Unlike other orchestrators, setting true does not stop<br />the operator when the API is not served at startup: the integration stays<br />disabled and the operator logs an error. Install the KubeRay CRDs and<br />restart the operator to enable it. |  |  |
+
+
 #### LPXConfiguration
 
 
@@ -4484,6 +4503,7 @@ _Appears in:_
 | `lws` _[LWSConfiguration](#lwsconfiguration)_ | LWS orchestrator configuration |  |  |
 | `kaiScheduler` _[KaiSchedulerConfiguration](#kaischedulerconfiguration)_ | KaiScheduler configuration |  |  |
 | `volcanoScheduler` _[VolcanoSchedulerConfiguration](#volcanoschedulerconfiguration)_ | VolcanoScheduler configuration |  |  |
+| `kubeRay` _[KubeRayConfiguration](#kuberayconfiguration)_ | KubeRay configuration |  |  |
 
 
 #### RBACConfiguration

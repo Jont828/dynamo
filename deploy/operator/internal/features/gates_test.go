@@ -63,6 +63,7 @@ func allEnabledGates() Gates {
 		DisaggregatedSet: true,
 		KaiScheduler:     true,
 		VolcanoScheduler: true,
+		KubeRay:          true,
 		DRA:              true,
 		Istio:            true,
 		GPUDiscovery:     true,

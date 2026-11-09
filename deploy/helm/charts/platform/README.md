@@ -30,6 +30,7 @@ The Dynamo Platform Helm chart deploys the complete Dynamo Kubernetes Platform i
 - **etcd**: Distributed key-value store for service discovery (optional, disabled by default)
 - **Grove**: Multi-node inference orchestration (optional)
 - **Kai Scheduler**: Advanced workload scheduling (optional)
+- **KubeRay**: RayJob and RayCluster operator for reinforcement learning trainers (optional)
 
 ## 📋 Prerequisites
 
@@ -102,7 +103,79 @@ under `upgradePreflight.checks.<checkName>.job`. Unspecified fields inherit the 
 Releases are listed newest first. Read bottom-up through releases newer than your installed version,
 up to your target version. Each entry describes changes introduced in that release. Releases and
 categories without migration notes recorded here are omitted. For supported Grove and KAI Scheduler
-versions, see the [compatibility matrix](#kai-scheduler-and-grove-configuration).
+versions, see the [compatibility matrix](#kai-scheduler-and-grove-configuration); for KubeRay, see
+[KubeRay Configuration](#kuberay-configuration).
+
+### v1.8.0
+
+#### Platform chart breaking changes
+
+##### `helm upgrade --reuse-values` requires the KubeRay settings
+
+**Change:** The chart adds an optional `kuberay-operator` dependency whose condition is
+`global.kuberay.install`. Helm installs a dependency whose condition value is missing, and
+`helm upgrade --reuse-values` reuses the previous release's values, which have no `global.kuberay`.
+So that such an upgrade cannot install KubeRay unintentionally, the chart rejects it with a
+configuration error.
+
+**Affected:** `helm upgrade --reuse-values` from a release earlier than v1.8.0.
+
+**Action:** Replace `--reuse-values` with `--reset-then-reuse-values` (Helm 3.14 or later), which
+applies the new chart defaults under your previous values, or keep `--reuse-values` and set both
+KubeRay flags:
+
+```bash
+helm upgrade dynamo-platform <chart> --namespace $NAMESPACE --reuse-values \
+  --set global.kuberay.install=false --set global.kuberay.enabled=false
+```
+
+**Existing deployments:** Unchanged. Upgrades that do not reuse values are not affected.
+
+#### New behavior
+
+##### Optional KubeRay dependency
+
+**Change:** The chart can install the KubeRay operator (`kuberay-operator` chart 1.7.1) with
+`global.kuberay.install=true`, or integrate with an existing KubeRay installation with
+`global.kuberay.enabled=true`. Either setting turns on the operator's experimental `kubeRay` feature
+gate (`orchestrators.kubeRay.enabled`), which no operator feature uses yet. Both default to `false`.
+
+**Affected:** Releases that enable the KubeRay integration.
+
+**Action:** Follow [KubeRay Configuration](#kuberay-configuration). Prefer an existing or separately
+installed KubeRay. Install the bundled one only on clusters without KubeRay, and before enabling it
+on an existing release, create its CRDs, because Helm installs a subchart's CRDs only on first
+install.
+
+**Existing deployments:** Unchanged unless one of the settings is enabled.
+
+#### External KubeRay installation preflight
+
+With `global.kuberay.enabled=true` and `global.kuberay.install=false`, a read-only
+`pre-install,pre-upgrade` Job requires exactly one `kuberay-operator` controller running a release
+image at or above the minimum KubeRay version, `rayclusters.ray.io` and `rayjobs.ray.io` CRDs that
+serve `ray.io/v1`, and a completed rollout. The minimum, 1.7.0, comes from the
+`dynamo.nvidia.com/kuberay-min-version` chart annotation; it is separate from the bundled version,
+so a bundled KubeRay upgrade does not force external installations to upgrade. Release-candidate,
+nightly, commit, forked, and digest-only image tags fail. For a missing CRD, the Job prints the
+`kubectl create -k` command for the controller's KubeRay version; for a CRD that does not serve
+`ray.io/v1`, the `kubectl replace -k` command. The Job ignores this release's own bundled KubeRay,
+which the upgrade that turns off `global.kuberay.install` deletes, and fails when it finds no other
+controller. To resolve ambiguous discovery, select the controller explicitly:
+
+```yaml
+dynamo-operator:
+  kuberayPreflight:
+    namespace: kuberay
+    deploymentName: kuberay-operator
+```
+
+The Job's image, pull secrets, affinity, pod security context, deadline, and retained logs work as
+for the [Grove preflight](#external-grove-installation-preflight), and its ServiceAccount,
+ClusterRole, and ClusterRoleBinding hooks also persist until the next attempt. The ClusterRole reads
+Deployments and only the two KubeRay CRDs. Set `kuberayPreflight.enabled=false` only with a separate
+compatibility gate, for example for a managed KubeRay whose controller does not run as a Deployment
+in the cluster or runs a forked image tag.
 
 ### v1.7.0
 
@@ -698,6 +771,7 @@ Kubernetes: `>=1.30.0-0`
 | file://components/operator | dynamo-operator | 1.7.0 |
 | https://charts.bitnami.com/bitnami | etcd | 12.0.18 |
 | https://nats-io.github.io/k8s/helm/charts/ | nats | 1.3.2 |
+| https://ray-project.github.io/kuberay-helm/ | kuberay-operator | 1.7.1 |
 | oci://ghcr.io/ai-dynamo/grove | grove(grove-charts) | v0.2.0-beta1 |
 | oci://ghcr.io/ai-dynamo/snapshot | snapshot | 0.2.0 |
 | oci://ghcr.io/kai-scheduler/kai-scheduler | kai-scheduler | v0.17.0 |
@@ -713,6 +787,8 @@ Kubernetes: `>=1.30.0-0`
 | global.volcano-scheduler.enabled | bool | `false` | EXPERIMENTAL: Whether to enable Volcano scheduler integration for Grove PodCliqueSets. Set to true when Volcano is available in the cluster and Grove is configured with Volcano scheduler support. The operator uses this to inject schedulerName and map nvidia.com/volcano-queue to Grove's Volcano queue annotation. |
 | global.grove.install | bool | `false` | Whether this chart should install the bundled Grove subchart. When true, deploys the Grove operator cluster-wide. Integration is automatically enabled. NOTE: For production environments, it is recommended to install Grove separately. |
 | global.grove.enabled | bool | `false` | Whether to enable Grove integration (multinode orchestration via PodCliqueSets). Set to true when Grove is available in the cluster (installed externally). Automatically true when install=true. The operator uses this to decide whether to create PodCliqueSets for multinode deployments. |
+| global.kuberay.install | bool | `false` | Whether this chart should install the bundled KubeRay operator subchart (kuberay-operator) and its CRDs. When true, deploys the KubeRay operator cluster-wide. Integration is automatically enabled. Leave false when KubeRay already runs in the cluster; set enabled instead. Helm creates the bundled CRDs only on first install and never upgrades them. NOTE: For production environments, it is recommended to install KubeRay separately. |
+| global.kuberay.enabled | bool | `false` | EXPERIMENTAL: Whether to enable the operator's KubeRay integration (the kubeRay feature gate, which no operator feature uses yet). Set to true when KubeRay is available in the cluster (installed externally); the external KubeRay preflight then checks it before each install and upgrade. Automatically enabled when install=true. |
 | global.snapshot.install | bool | `false` | Whether this chart should install the bundled Snapshot subchart (github.com/ai-dynamo/snapshot): its operator, node agent, and CRDs. NOTE: For production environments, it is recommended to install Snapshot separately. |
 | dynamo-operator.grovePreflight.enabled | bool | `true` | Validate externally managed Grove before installing/upgrading the operator. Disable only with a separate compatibility gate. |
 | dynamo-operator.grovePreflight.image | string | `"docker.io/library/python:3.12-slim"` | Image containing Python 3 (standard library only). Override for an internal registry. |
@@ -722,6 +798,14 @@ Kubernetes: `>=1.30.0-0`
 | dynamo-operator.grovePreflight.podSecurityContext | string | `nil` | Full replacement of the preflight pod security context. Null defaults to runAsNonRoot=true, runAsUser=65532 and seccompProfile.type=RuntimeDefault. On OpenShift, supply a context without runAsUser for admission to assign it. |
 | dynamo-operator.grovePreflight.namespace | string | `""` | Namespace of external Grove. Empty discovers across all namespaces. |
 | dynamo-operator.grovePreflight.deploymentName | string | `""` | External Grove Deployment name. Requires namespace; empty discovers by container name. |
+| dynamo-operator.kuberayPreflight.enabled | bool | `true` | Validate externally managed KubeRay before installing/upgrading the operator. Disable only with a separate compatibility gate. |
+| dynamo-operator.kuberayPreflight.image | string | `"docker.io/library/python:3.12-slim"` | Image containing Python 3 (standard library only). Override for an internal registry. |
+| dynamo-operator.kuberayPreflight.imagePullSecrets | list | `[]` | Existing pull secrets for the KubeRay preflight image. |
+| dynamo-operator.kuberayPreflight.activeDeadlineSeconds | int | `120` | Maximum Job duration in seconds, including retries. |
+| dynamo-operator.kuberayPreflight.affinity | object | `{}` | Independent preflight affinity. Does not inherit controllerManager.affinity. |
+| dynamo-operator.kuberayPreflight.podSecurityContext | string | `nil` | Full replacement of the preflight pod security context. Null defaults to runAsNonRoot=true, runAsUser=65532 and seccompProfile.type=RuntimeDefault. On OpenShift, supply a context without runAsUser for admission to assign it. |
+| dynamo-operator.kuberayPreflight.namespace | string | `""` | Namespace of external KubeRay. Empty discovers across all namespaces. |
+| dynamo-operator.kuberayPreflight.deploymentName | string | `""` | External KubeRay Deployment name. Requires namespace; empty discovers by container name. |
 | dynamo-operator.enabled | bool | `true` | Whether to enable the Dynamo Kubernetes operator deployment |
 | dynamo-operator.upgradeCRD | bool | `true` | Whether the cluster-wide operator applies CRDs from its image through the crd-apply init container. When false, the chart installs no CRDs; apply them separately before starting a cluster-wide operator. Namespace-restricted installations must set this to false and use the CRDs managed by the cluster-wide operator. |
 | dynamo-operator.upgradePreflight.job.image | string | `"docker.io/library/python:3.12-slim"` | Image containing Python 3 (standard library only). Override for an internal registry. |
@@ -794,6 +878,8 @@ Kubernetes: `>=1.30.0-0`
 | dynamo-operator.webhook.certManager.certificate.rootCA.duration | string | `"87600h"` | Duration for the root CA certificate (e.g., "87600h" for 10 years). The root CA typically has a much longer lifetime than the leaf certificates it signs. |
 | dynamo-operator.webhook.certManager.certificate.rootCA.renewBefore | string | `"720h"` | Time before root CA expiration to trigger renewal (e.g., "720h" for 30 days). Renewing a CA can be disruptive as all signed certificates must be reissued. |
 | dynamo-operator.checkpoint.enabled | bool | `false` | Whether to enable checkpoint/restore functionality |
+| kuberay-operator.tolerations | list | `[]` | Node tolerations for the KubeRay operator pod |
+| kuberay-operator.affinity | object | `{}` | Affinity for the KubeRay operator pod |
 | grove.tolerations | list | `[]` | Node tolerations for Grove pods |
 | grove.affinity | object | `{}` | Affinity for Grove pods |
 | grove.crdInstaller.upgradeCRDs | bool | `true` | Upgrade Grove CRDs before the bundled operator starts. |
@@ -923,6 +1009,100 @@ kai-scheduler:
 The chart requires this KAI override when it installs both bundled subcharts. With externally managed Grove, set the override only when its `kai-scheduler` profile is active. KAI-only installations should omit it.
 
 Note: `global.*.install` controls whether the bundled subcharts are deployed. When set, integration is automatically enabled. `global.*.enabled` can be set independently when using externally-managed installations.
+
+### KubeRay Configuration
+
+KubeRay runs Ray clusters and jobs on Kubernetes, for example for Ray-based reinforcement learning
+trainers, which need only a running KubeRay operator. The operator's KubeRay integration is
+**experimental**: the `global.kuberay` settings turn on its `kubeRay` feature gate, which no
+operator feature uses yet. It requires KubeRay serving the `ray.io/v1` RayJob and RayCluster APIs.
+
+**Compatibility Matrix:**
+
+| dynamo-platform | KubeRay |
+|-----------------|---------|
+| 1.8.x           | >= 1.7.0 |
+
+Check for an existing KubeRay installation before you choose how to enable the integration:
+
+```bash
+kubectl get crd rayjobs.ray.io rayclusters.ray.io
+kubectl get deployments --all-namespaces | grep kuberay
+```
+
+For **production environments**, install KubeRay separately and enable the integration. A read-only
+[preflight Job](#external-kuberay-installation-preflight) then checks the external KubeRay before
+each install and upgrade:
+
+```yaml
+global:
+  kuberay:
+    enabled: true   # EXPERIMENTAL: Enables the operator's KubeRay integration
+```
+
+The external KubeRay must watch the namespaces where trainers create RayJobs. The preflight does
+not check this: a KubeRay installed with `singleNamespaceInstall=true` or `watchNamespace` (the
+controller's `--watch-namespace` flag) reconciles only the namespaces it watches.
+
+For **development/testing only**, and only on clusters without KubeRay, deploy it as a bundled
+subchart:
+
+```yaml
+global:
+  kuberay:
+    install: true   # Deploys the bundled kuberay-operator subchart (integration auto-enabled)
+```
+
+The bundled operator watches all namespaces by default and creates cluster-scoped resources with
+fixed names, such as the `kuberay-operator` ClusterRole. Where KubeRay already runs, the
+installation fails on those names, or, if the existing KubeRay uses other names, two operators
+reconcile the same Ray resources. Use `global.kuberay.enabled=true` with the existing installation
+instead.
+
+To move from the bundled KubeRay to a separate installation, which cannot run beside it because of
+those names, upgrade in three steps. The preflight does not accept the bundled controller as the
+external one, because the upgrade that turns off `global.kuberay.install` deletes it.
+
+1. Upgrade with `global.kuberay.install=false` and `global.kuberay.enabled=false`. Helm removes the
+   bundled controller and keeps the CRDs.
+2. Install KubeRay separately.
+3. Upgrade with `global.kuberay.enabled=true`.
+
+Helm creates the bundled KubeRay CRDs only when the release is first installed, and never upgrades
+or deletes them. Before you add `global.kuberay.install=true` to an existing release, create them:
+
+```bash
+kubectl create -k "github.com/ray-project/kuberay/ray-operator/config/crd?ref=v1.7.1"
+```
+
+Before upgrading to a chart that bundles a newer KubeRay, replace the CRDs with that version's:
+
+```bash
+kubectl replace -k "github.com/ray-project/kuberay/ray-operator/config/crd?ref=<new KubeRay tag>"
+```
+
+Use `kubectl create` and `kubectl replace` rather than `kubectl apply`, because the RayJob CRD is
+too large for client-side apply. For the same reason, Argo CD must sync the KubeRay CRDs with the
+`ServerSideApply=true` or `Replace=true` sync option.
+
+The operator detects the RayJob API only at startup, so restart it after creating the CRDs. If the
+integration is enabled but the API is missing, the operator still starts, leaves the integration
+off, and logs an error.
+
+To place the Ray pods of a bundled KubeRay in KAI Scheduler queues, enable KubeRay's KAI
+integration. KubeRay then sets the `kai-scheduler` scheduler name on Ray pods and copies the
+`kai.scheduler/queue` label from each RayJob or RayCluster to them. Under KAI, KubeRay rejects
+RayJobs that use `K8sJobMode` submission; use `HTTPMode` or `SidecarMode`. The chart neither sets
+nor validates this pairing.
+
+```yaml
+kuberay-operator:
+  batchScheduler:
+    name: kai-scheduler
+```
+
+For other settings, see the
+[kuberay-operator chart](https://github.com/ray-project/kuberay/tree/master/helm-chart/kuberay-operator).
 
 ## 📚 Additional Resources
 

@@ -57,6 +57,19 @@ global:
     # create PodCliqueSets for multinode deployments.
     enabled: false
 
+  kuberay:
+    # -- Whether this chart should install the bundled KubeRay operator subchart (kuberay-operator) and its CRDs.
+    # When true, deploys the KubeRay operator cluster-wide. Integration is automatically enabled.
+    # Leave false when KubeRay already runs in the cluster; set enabled instead.
+    # Helm creates the bundled CRDs only on first install and never upgrades them.
+    # NOTE: For production environments, it is recommended to install KubeRay separately.
+    install: false
+    # -- EXPERIMENTAL: Whether to enable the operator's KubeRay integration (the kubeRay feature
+    # gate, which no operator feature uses yet). Set to true when KubeRay is available in the
+    # cluster (installed externally); the external KubeRay preflight then checks it before each
+    # install and upgrade. Automatically enabled when install=true.
+    enabled: false
+
   snapshot:
     # -- Whether this chart should install the bundled Snapshot subchart
     # (github.com/ai-dynamo/snapshot): its operator, node agent, and CRDs.
@@ -83,6 +96,23 @@ dynamo-operator:
     # -- Namespace of external Grove. Empty discovers across all namespaces.
     namespace: ""
     # -- External Grove Deployment name. Requires namespace; empty discovers by container name.
+    deploymentName: ""
+  kuberayPreflight:
+    # -- Validate externally managed KubeRay before installing/upgrading the operator. Disable only with a separate compatibility gate.
+    enabled: true
+    # -- Image containing Python 3 (standard library only). Override for an internal registry.
+    image: docker.io/library/python:3.12-slim
+    # -- Existing pull secrets for the KubeRay preflight image.
+    imagePullSecrets: []
+    # -- Maximum Job duration in seconds, including retries.
+    activeDeadlineSeconds: 120
+    # -- Independent preflight affinity. Does not inherit controllerManager.affinity.
+    affinity: {}
+    # -- Full replacement of the preflight pod security context. Null defaults to runAsNonRoot=true, runAsUser=65532 and seccompProfile.type=RuntimeDefault. On OpenShift, supply a context without runAsUser for admission to assign it.
+    podSecurityContext: null
+    # -- Namespace of external KubeRay. Empty discovers across all namespaces.
+    namespace: ""
+    # -- External KubeRay Deployment name. Requires namespace; empty discovers by container name.
     deploymentName: ""
   # -- Whether to enable the Dynamo Kubernetes operator deployment
   enabled: true
@@ -343,6 +373,19 @@ dynamo-operator:
   checkpoint:
     # -- Whether to enable checkpoint/restore functionality
     enabled: false
+
+# KubeRay operator - RayJob and RayCluster controller for Ray-based RL trainers
+# Installation is controlled by global.kuberay.install above.
+# Integration is controlled by global.kuberay.enabled above.
+kuberay-operator:
+  # -- Node tolerations for the KubeRay operator pod
+  tolerations: []
+  # -- Affinity for the KubeRay operator pod
+  affinity: {}
+  # To place Ray pods in KAI Scheduler queues, enable KubeRay's KAI integration. KubeRay then
+  # rejects RayJobs that use K8sJobMode submission; use HTTPMode or SidecarMode.
+  # batchScheduler:
+  #   name: kai-scheduler
 
 # Grove component - distributed inference orchestration
 # Installation is controlled by global.grove.install above.

@@ -1,0 +1,90 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+suite: KubeRay operator configuration
+templates:
+  - charts/dynamo-operator/templates/operator-config.yaml
+  - charts/dynamo-operator/templates/validate-values.yaml
+  - templates/NOTES.txt
+  - templates/validate-values.yaml
+tests:
+  - it: keeps KubeRay integration disabled by default
+    template: charts/dynamo-operator/templates/operator-config.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: '(?m)^  kubeRay:\n    enabled: false$'
+  - it: enables KubeRay integration for an externally installed KubeRay
+    template: charts/dynamo-operator/templates/operator-config.yaml
+    set: {global.kuberay.enabled: true}
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: '(?m)^  kubeRay:\n    enabled: true$'
+  - it: enables KubeRay integration for bundled KubeRay
+    template: charts/dynamo-operator/templates/operator-config.yaml
+    set: {global.kuberay.install: true}
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: '(?m)^  kubeRay:\n    enabled: true$'
+  - it: accepts bundled KubeRay because the parent chart installs it
+    template: charts/dynamo-operator/templates/validate-values.yaml
+    set: {global.kuberay.install: true}
+    asserts:
+      - notFailedTemplate: {}
+  # Values that predate global.kuberay (helm upgrade --reuse-values) are covered by the
+  # operator chart's own suite: here, a vendored kuberay-operator subchart makes the
+  # reuse-values guard fail the render, as it should.
+  - it: reminds bundled KubeRay installs that Helm never upgrades its CRDs
+    template: templates/NOTES.txt
+    set: {global.kuberay.install: true}
+    asserts:
+      - matchRegexRaw:
+          pattern: 'Helm creates its CRDs only\s+when this\s+release is first installed and never upgrades them'
+      - notMatchRegexRaw:
+          pattern: 'kubectl create -k'
+  - it: tells an upgrade that adds bundled KubeRay to create the matching CRDs
+    template: templates/NOTES.txt
+    release: {upgrade: true}
+    set: {global.kuberay.install: true}
+    asserts:
+      - matchRegexRaw:
+          pattern: 'kubectl create -k "github\.com/ray-project/kuberay/ray-operator/config/crd\?ref=v[0-9]+\.[0-9]+\.[0-9]+"'
+  - it: omits the CRD reminder for an external KubeRay
+    template: templates/NOTES.txt
+    set: {global.kuberay.enabled: true}
+    asserts:
+      - notMatchRegexRaw:
+          pattern: KubeRay
+  - it: accepts boolean KubeRay switches
+    template: templates/validate-values.yaml
+    set: {global.kuberay.install: true, global.kuberay.enabled: true, dynamo-operator.kuberayPreflight.enabled: false}
+    asserts:
+      - notFailedTemplate: {}
+  # A string "false" is truthy in templates, and Helm installs a dependency whose condition is not a boolean.
+  # The operator subchart renders first and reports global.kuberay values itself.
+  - it: rejects a string global.kuberay.enabled before the operator configuration uses it
+    template: charts/dynamo-operator/templates/validate-values.yaml
+    set: {global.kuberay.enabled: "false", global.kuberay.install: true}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'global\.kuberay\.enabled must be true or false, not the string "false"'
+  - it: rejects a string global.kuberay.install without the operator subchart
+    template: templates/validate-values.yaml
+    set: {global.kuberay.install: "false", dynamo-operator.enabled: false}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'global\.kuberay\.install must be true or false, not the string "false"'
+  - it: rejects a string global.kuberay.enabled without the operator subchart
+    template: templates/validate-values.yaml
+    set: {global.kuberay.enabled: "true", dynamo-operator.enabled: false}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'global\.kuberay\.enabled must be true or false, not the string "true"'
+  - it: rejects a string kuberayPreflight.enabled
+    template: templates/validate-values.yaml
+    set: {global.kuberay.enabled: true, dynamo-operator.kuberayPreflight.enabled: "false"}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'dynamo-operator\.kuberayPreflight\.enabled must be true or false, not the string "false"'

@@ -60,10 +60,14 @@ helm-docs-clean: ## Remove generated helm documentation
 
 ##@ Helm Testing
 
+# Helm 4 verifies plugin signatures by default, and helm-unittest installs from an unsigned Git
+# source. Helm 3 has no --verify flag, so pass it only on Helm 4.
+HELM_PLUGIN_INSTALL_FLAGS = $(if $(filter v4.%,$(shell helm version --template '{{.Version}}' 2>/dev/null)),--verify=false)
+
 .PHONY: helm-unittest-install
 helm-unittest-install: ## Install helm-unittest plugin if not present
 	@helm plugin list | grep -q unittest || \
-		helm plugin install https://github.com/helm-unittest/helm-unittest --version $(HELM_UNITTEST_VERSION)
+		helm plugin install https://github.com/helm-unittest/helm-unittest --version $(HELM_UNITTEST_VERSION) $(HELM_PLUGIN_INSTALL_FLAGS)
 
 .PHONY: charts-prep
 charts-prep: ## Package operator subchart for local testing

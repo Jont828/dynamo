@@ -146,6 +146,7 @@ var allNames = [...]Name{
 	DisaggregatedSet,
 	KaiScheduler,
 	VolcanoScheduler,
+	KubeRay,
 	DRA,
 	Istio,
 	GPUDiscovery,
@@ -165,6 +166,7 @@ type Gates struct {
 	DisaggregatedSet bool `json:"disaggregatedSet"`
 	KaiScheduler     bool `json:"kaiScheduler"`
 	VolcanoScheduler bool `json:"volcanoScheduler"`
+	KubeRay          bool `json:"kubeRay"`
 	DRA              bool `json:"dra"`
 	Istio            bool `json:"istio"`
 	GPUDiscovery     bool `json:"gpuDiscovery"`
@@ -259,6 +261,12 @@ func New(
 		"Kai-scheduler is explicitly enabled in config but the scheduling.run.ai API group was not detected in the cluster"); err != nil {
 		return Gates{}, err
 	}
+
+	// KubeRay is optional for DGD serving, so a missing RayJob API turns the gate off without stopping the operator.
+	if gates.KubeRay, err = resolveKubeRay(ctx, mgr.GetConfig(), config.Orchestrators.KubeRay.Enabled); err != nil {
+		return Gates{}, err
+	}
+
 	draAvailable, err := detectAPIAvailability(
 		ctx,
 		mgr.GetConfig(),
