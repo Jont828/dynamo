@@ -65,6 +65,10 @@ End-to-end examples that connect Dynamo to adjacent inference services:
 
 - **[Offline Batch API](deployments/batch-gateway/README.md)** provides an experimental OpenAI Batch lifecycle for a DynamoGraphDeployment.
 - **[Slime External Rollouts](rl/slime/README.md)** connects a fixed Slime worker set to stock SGLang engines and Dynamo sidecars.
+- **[Slime Training on Kubernetes](rl/slime/deploy/README.md)** runs Slime GRPO training as a KubeRay RayJob against a Dynamo-managed SGLang fleet.
+- **[verl Training on Kubernetes](rl/verl/README.md)** runs verl GRPO training with the verl-recipe Dynamo rollout backend as a KubeRay RayJob.
+
+[Run RL Training on Kubernetes](../docs/fern/pages/use-cases/reinforcement-learning/kubernetes-training.mdx) walks through both training examples.
 
 ## Runtime Examples
 

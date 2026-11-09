@@ -56,6 +56,7 @@ Every Dynamo deployment requires accelerator support and the **Dynamo Platform**
 | Network Operator / RDMA | Disaggregated inference in production | Acceptable KV cache transfer performance (TCP fallback has ~200-500x degradation) |
 | kube-prometheus-stack | Autoscaling, metrics dashboards, or the Planner | Planner `sla` mode, KEDA/HPA autoscaling |
 | Shared storage (model cache) | Large models (>70B) or many replicas | Avoiding per-pod downloads and HuggingFace rate limits |
+| KubeRay | Reinforcement learning (RL) trainers that run on Ray | KubeRay `RayJob` and `RayCluster` resources |
 
 **Grove + KAI Scheduler** — Grove is the default multinode orchestrator. The operator returns a hard error on multinode deployments if neither Grove nor [LeaderWorkerSet (LWS)](https://github.com/kubernetes-sigs/lws#installation) is available. KAI Scheduler is optional but recommended alongside Grove for GPU-aware scheduling. See [Multinode Orchestration](multinode-orchestration.md) for details.
 
@@ -64,6 +65,8 @@ Every Dynamo deployment requires accelerator support and the **Dynamo Platform**
 **kube-prometheus-stack** — Required for the Planner's `sla` optimization mode (it reads live TTFT/ITL metrics from Prometheus). Also required for KEDA/HPA-based autoscaling. The Planner's `throughput` mode can function without it using internal queue depth signals, but metrics-driven features will not work. See [Metrics](../operations/observability.mdx) for details.
 
 **Shared storage** — Prevents each pod from downloading model weights independently. Without it, large models (>70B) take hours to download per pod, and many replicas will hit HuggingFace rate limits. Not enforced by the operator — this is an operational concern. See the [Model Storage Overview](model-storage/overview.md) to choose a storage backend.
+
+**KubeRay** — Runs Ray clusters and Ray jobs on Kubernetes. RL trainers such as Slime and verl run as KubeRay RayJobs while Dynamo serves their rollouts; see [Run RL Training on Kubernetes](../../use-cases/reinforcement-learning/kubernetes-training.mdx). The Dynamo Platform chart can install KubeRay or check an existing installation; see [KubeRay](#kuberay).
 
 <Steps toc={true} tocDepth={2}>
 
@@ -144,6 +147,12 @@ helm install dynamo-platform dynamo-platform-$RELEASE_VERSION.tgz \
   # --set "global.grove.enabled=true" \
   # --set "global.kai-scheduler.enabled=true" \
   #
+  # KubeRay — uncomment to install KubeRay or to check an existing installation (charts 1.8.0 and later).
+  # Option A (install=true): Dynamo installs KubeRay as a bundled subchart (dev/testing, clusters without KubeRay):
+  # --set "global.kuberay.install=true" \
+  # Option B (enabled=true): KubeRay is already installed externally (production):
+  # --set "global.kuberay.enabled=true" \
+  #
   # kube-prometheus-stack — uncomment if Prometheus is installed (required for Planner sla mode and autoscaling):
   # --set "dynamo-operator.dynamo.metrics.prometheusEndpoint=http://prometheus-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090"
 ```
@@ -195,7 +204,7 @@ kubectl get pods -n $NAMESPACE
 
 <Step title="Install Optional Components">
 
-The Dynamo install command above includes commented flags for each optional component. Install the component first, then uncomment the corresponding flag before running `helm install` in Step 2 (or run `helm upgrade --reuse-values` with the flag if you've already installed Dynamo).
+The Dynamo install command above includes commented flags for each optional component. Install the component first, then uncomment the corresponding flag before running `helm install` in Step 2. If you've already installed Dynamo, run `helm upgrade --reset-then-reuse-values` with the flag instead, as described in [Reuse Existing Values](#reuse-existing-values).
 
 ### Multinode:
 
@@ -291,6 +300,42 @@ Set up a `ReadWriteMany` PVC so all pods share downloaded model weights instead 
 
 For large clusters with frequent model updates, consider [ModelExpress](model-storage/overview.md) for P2P model distribution and ModelStreamer for direct streaming from object storage. See [Model Caching](model-storage/overview.md) for the full walkthrough including the download Job, mount configuration, and ModelExpress setup.
 
+### KubeRay
+
+**Available since Dynamo v1.8.0.** KubeRay runs Ray clusters and Ray jobs on Kubernetes. Install it to run Ray-based RL trainers, such as the Slime and verl examples in [Run RL Training on Kubernetes](../../use-cases/reinforcement-learning/kubernetes-training.mdx). Those examples need only a running KubeRay operator, so with an earlier Dynamo release, install KubeRay separately. The `global.kuberay` flags also set the Dynamo operator's experimental `kubeRay` feature gate (`orchestrators.kubeRay.enabled`), which no Dynamo feature uses yet.
+
+Run one KubeRay operator in a cluster. The preflight below expects exactly one KubeRay controller unless you select one with `dynamo-operator.kuberayPreflight.namespace` and `dynamo-operator.kuberayPreflight.deploymentName`. Check for an existing installation before you choose a flag:
+
+```bash
+kubectl get crd rayjobs.ray.io rayclusters.ray.io
+kubectl get deployments --all-namespaces | grep kuberay
+```
+
+There are two ways to enable KubeRay, controlled by which flag you uncomment in the Dynamo install command:
+
+- **`install=true`** — Dynamo installs the KubeRay operator and its CRDs as a bundled subchart. Use it for development and testing, and only on clusters without KubeRay. The bundled operator watches all namespaces and creates cluster-scoped resources with fixed names, such as the `kuberay-operator` ClusterRole. Next to an existing KubeRay, the installation fails on those names, or two operators reconcile the same Ray resources.
+- **`enabled=true`** — KubeRay is already installed and managed separately, for example by following the [KubeRay operator installation guide](https://docs.ray.io/en/latest/cluster/kubernetes/getting-started/kuberay-operator-installation.html). A separately managed KubeRay is the recommended setup for production. Before each install and upgrade, a read-only preflight Job checks that exactly one KubeRay controller runs a KubeRay release of 1.7.0 or later, that its rollout is complete, and that the `rayjobs.ray.io` and `rayclusters.ray.io` CRDs serve `ray.io/v1`. The preflight does not check which namespaces the controller watches; it must watch the namespaces where you create RayJobs.
+
+> [!IMPORTANT]
+> Helm creates the bundled KubeRay CRDs only when it first installs a release, and never upgrades them. Before you add `global.kuberay.install=true` to an existing release, create the CRDs of the KubeRay version that the chart bundles. The chart's `dynamo.nvidia.com/kuberay-version` annotation names that version; replace `1.7.1` in the second command if it differs:
+>
+> ```bash
+> helm show chart dynamo-platform-$RELEASE_VERSION.tgz | grep kuberay-version
+> kubectl create -k "github.com/ray-project/kuberay/ray-operator/config/crd?ref=v1.7.1"
+> ```
+>
+> Use `kubectl create` rather than `kubectl apply`, because the RayJob CRD is too large for client-side apply. The Dynamo operator detects the RayJob API only at startup, so if you create the CRDs after the upgrade, restart the operator.
+
+Verify KubeRay:
+
+```bash
+kubectl get crd rayjobs.ray.io rayclusters.ray.io
+kubectl get deployments --all-namespaces --field-selector metadata.name=kuberay-operator
+# Expected: both CRDs and one kuberay-operator Deployment with all replicas available
+```
+
+For the preflight settings, upgrades of the bundled KubeRay, KAI Scheduler queues, and Argo CD, see [KubeRay Configuration](https://github.com/ai-dynamo/dynamo/blob/main/deploy/helm/charts/platform/README.md#kuberay-configuration) in the chart README.
+
 </Step>
 
 <Step title="Pre-Deployment Check">
@@ -334,7 +379,8 @@ to `1.3.x`, then `1.3.x` to `1.4.x`; a direct transition from `1.2.x` to `1.4.x`
 
 3. Set `RELEASE_VERSION` to the next target release, download its chart, and upgrade with your
    existing configuration in `your-values.yaml`. Include all settings from the current installation,
-   including any originally passed with `--set`. For example, from `1.6.x` to `1.7.0`:
+   including any originally passed with `--set`. To reuse the installed values instead, see
+   [Reuse Existing Values](#reuse-existing-values). For example, from `1.6.x` to `1.7.0`:
 
    ```bash
    export RELEASE_VERSION=1.7.0
@@ -359,6 +405,34 @@ to PreSync. Raw `kubectl apply`, Argo CD selective sync, or disabled hooks do no
 A separately managed operator release owns its upgrade policy when the subchart is disabled.
 See the [chart configuration](https://github.com/ai-dynamo/dynamo/blob/main/deploy/helm/charts/platform/README.md#upgrading)
 for `upgradePreflight.job` settings, including images for internal registries and per-check overrides.
+
+### Reuse Existing Values
+
+To change the settings of an installed release without passing all of its values again, run
+`helm upgrade` with `--reset-then-reuse-values` (Helm 3.14 or later). Helm starts from the target
+chart's defaults, applies the values you set on the installed release, then applies your new `--set`
+and `-f` values. For example, to set the Prometheus endpoint:
+
+```bash
+helm upgrade dynamo-platform dynamo-platform-$RELEASE_VERSION.tgz \
+  --namespace $NAMESPACE \
+  --reset-then-reuse-values \
+  --set "dynamo-operator.dynamo.metrics.prometheusEndpoint=http://prometheus-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090"
+```
+
+Avoid `--reuse-values`. It replaces the target chart's defaults with those of the installed release,
+so values that the target chart adds stay unset, and Helm ignores `--reset-then-reuse-values` when
+you pass both. From Dynamo 1.8.0, the chart rejects a `--reuse-values` upgrade from a release that
+predates the `global.kuberay` values, because Helm would otherwise install the bundled KubeRay. If
+you must use `--reuse-values`, for example with Helm earlier than 3.14, also set both KubeRay flags:
+
+```bash
+helm upgrade dynamo-platform dynamo-platform-$RELEASE_VERSION.tgz \
+  --namespace $NAMESPACE \
+  --reuse-values \
+  --set global.kuberay.install=false \
+  --set global.kuberay.enabled=false
+```
 
 ### Unsupported Transitions
 
@@ -435,6 +509,31 @@ Deployment's `metadata.labels.app.kubernetes.io/version` to that verified versio
 GitOps configuration that manages it, then retry. Do not use the target version as the installed
 version; custom image tags or digests require checking the corresponding build records.
 
+**"KubeRay preflight failed"**
+
+Cause: With `global.kuberay.enabled=true` and `global.kuberay.install=false`, the preflight found no
+compatible external KubeRay. For example, it found no KubeRay controller or more than one, an image
+tag below the minimum version or one it cannot verify, a CRD that is missing or does not serve
+`ray.io/v1`, or an incomplete rollout.
+
+Find the retained Job and inspect its logs, replacing `<job-name>` with the name from the first command:
+
+```bash
+kubectl get jobs -n $NAMESPACE | grep check-kuberay-compatibility
+kubectl logs job/<job-name> -n $NAMESPACE
+```
+
+The message names the fix, such as the `kubectl create -k` command for missing CRDs. To select one
+of several controllers, set `dynamo-operator.kuberayPreflight.namespace` and
+`dynamo-operator.kuberayPreflight.deploymentName`. See
+[KubeRay Configuration](https://github.com/ai-dynamo/dynamo/blob/main/deploy/helm/charts/platform/README.md#kuberay-configuration).
+
+**"CONFIGURATION ERROR: the bundled KubeRay subchart is enabled, but global.kuberay.install is not true"**
+
+Cause: A `helm upgrade --reuse-values` from a release whose values predate the `global.kuberay`
+settings. Use `--reset-then-reuse-values` instead, or set both KubeRay flags, as described in
+[Reuse Existing Values](#reuse-existing-values).
+
 **"VALIDATION ERROR: Cannot install cluster-wide Dynamo operator"**
 
 ```
@@ -475,7 +574,7 @@ Add to the helm install command:
 
 Before uninstalling, record any customized hook names with `helm get hooks dynamo-platform -n $NAMESPACE`.
 For the default release and operator names shown in this guide, remove the retained upgrade-path
-Job and its supporting resources after uninstalling:
+and KubeRay preflight hook resources after uninstalling:
 
 ```bash
 # Uninstall the platform
@@ -485,12 +584,22 @@ helm uninstall dynamo-platform --namespace $NAMESPACE
 kubectl delete job,serviceaccount,role,rolebinding dynamo-platform-dynamo-operator-check-upgrade-path \
   --namespace $NAMESPACE --ignore-not-found
 
+# Remove KubeRay preflight hook resources (releases with global.kuberay.enabled=true)
+kubectl delete job,serviceaccount dynamo-platform-dynamo-operator-check-kuberay-compatibility \
+  --namespace $NAMESPACE --ignore-not-found
+kubectl get clusterrole,clusterrolebinding -o name | grep check-kuberay-compatib | xargs -r kubectl delete
+
 # List Dynamo CRDs
 kubectl get crd | grep "dynamo.*nvidia.com"
 
 # Delete each CRD
 kubectl delete crd <crd-name>
 ```
+
+Helm also keeps the CRDs of a bundled KubeRay (`global.kuberay.install=true`), such as
+`rayjobs.ray.io` and `rayclusters.ray.io`. Delete them only if no other workload uses KubeRay,
+because deleting a CRD deletes all of its resources.
+
 ## Reference
 
 - [Helm Chart Configuration](https://github.com/ai-dynamo/dynamo/tree/main/deploy/helm/charts/platform/README.md)

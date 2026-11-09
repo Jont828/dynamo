@@ -18,7 +18,7 @@ Slime sends rollout generation through the Dynamo frontend. It sends control and
 | Routing | Dynamo routes rollout requests to the fixed worker set |
 | Policy update | Slime calls the native SGLang APIs for each worker |
 | Service discovery | Fixed Kubernetes Services |
-| Deployment | DynamoGraphDeployment on Kubernetes |
+| Deployment | DynamoGraphDeployment on Kubernetes; the trainer runs in your Slime environment or as a KubeRay RayJob |
 
 Slime starts an SGLang router to track the external engines. The custom generator sends rollout requests to the Dynamo frontend instead.
 
@@ -28,6 +28,12 @@ The Slime external-engine support lives in the upstream Slime repository. The Dy
 |---|---|
 | Slime | [`slime/rollout/`](https://github.com/THUDM/slime/tree/4c1ab40203952b3dcc8582b653f3a83f2c6e8128/slime/rollout) |
 | Dynamo | [`examples/rl/slime/`](https://github.com/ai-dynamo/dynamo/blob/main/examples/README.md#integration-examples) |
+
+> [!TIP]
+> To run the Slime trainer as a KubeRay RayJob from a trainer image, without a separate Slime
+> environment, follow [Run Slime](kubernetes-training.mdx#run-slime) instead of the steps on this
+> page. That example mounts one volume in the trainer and both engines and sends each policy update
+> through it.
 
 ## Prerequisites
 

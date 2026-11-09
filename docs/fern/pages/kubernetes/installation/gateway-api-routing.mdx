@@ -109,10 +109,13 @@ If Istio sidecars mediate traffic from the Gateway proxy to the EPP Service, ena
 helm upgrade -i dynamo-platform \
   "https://helm.ngc.nvidia.com/nvidia/ai-dynamo/charts/dynamo-platform-${DYNAMO_VERSION}.tgz" \
   --namespace "$DYNAMO_SYSTEM_NAMESPACE" \
-  --reuse-values \
-  --set dynamo.serviceMesh.enabled=true \
-  --set dynamo.serviceMesh.provider=istio
+  --reset-then-reuse-values \
+  --set dynamo-operator.dynamo.serviceMesh.enabled=true \
+  --set dynamo-operator.dynamo.serviceMesh.provider=istio
 ```
+
+`--reset-then-reuse-values` requires Helm 3.14 or later and keeps the platform's existing values.
+See [Reuse Existing Values](install-dynamo.md#reuse-existing-values).
 
 </Tab>
 </Tabs>

@@ -55,7 +55,7 @@ Dynamo does not decide whether a trajectory is on-policy, accepted, or fresh eno
 Experimental guides have runnable upstream artifacts but do not make a general compatibility promise. Integrations in progress remain in the compatibility table until a maintained path lands.
 
 <Note>
-Kubernetes is optional for these RL integrations. Use it only when the selected framework or deployment environment requires it.
+Kubernetes is optional for these RL integrations. Use it only when the selected framework or deployment environment requires it. To run Slime or verl training on Kubernetes as KubeRay RayJobs, see [RL Training on Kubernetes](kubernetes-training.mdx).
 </Note>
 
 ## Next Steps
@@ -75,5 +75,8 @@ Kubernetes is optional for these RL integrations. Use it only when the selected 
   </Card>
   <Card title="Connect an External Trainer" icon="regular terminal" href="implementation-guide.md">
     Connect generation, worker administration, and policy updates while keeping RL semantics in your framework.
+  </Card>
+  <Card title="Train on Kubernetes" icon="fa-brands fa-kubernetes" href="kubernetes-training.mdx">
+    Run Slime and verl training as KubeRay RayJobs from trainer images, with Dynamo serving the rollouts.
   </Card>
 </CardGroup>

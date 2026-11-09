@@ -16,7 +16,7 @@ subtitle: Run the public verl-recipe Dynamo rollout backend
 | Routing | Native Dynamo router when ThunderAgent is disabled; ThunderAgent when explicitly enabled |
 | Policy update | Recipe-owned Ray/ZMQ control with colocated CUDA IPC |
 | Service discovery | Recipe-managed etcd and NATS |
-| Deployment | Local or multi-node Ray processes; Kubernetes is not required |
+| Deployment | Local or multi-node Ray processes, or a [KubeRay RayJob](#run-on-kubernetes) on Kubernetes; Kubernetes is optional |
 
 The native router and ThunderAgent are different scheduling paths. Choose one before building the environment and do not compare their results as if only a router flag changed.
 
@@ -156,9 +156,16 @@ The training command above enables worker system metrics and starts the provided
 
 See [Profile and Simulate RL Rollouts](operations-and-simulation.md) for request tracing and [Distribute and Update Rollout Weights](weight-updates.md#verl-colocated-update) for the policy-update boundary.
 
+## Run on Kubernetes
+
+To run verl training as a KubeRay RayJob from a trainer image, follow [Run verl](kubernetes-training.mdx#run-verl). The [verl Kubernetes example](https://github.com/ai-dynamo/dynamo/tree/main/examples/rl/verl) builds the image and runs verl's trainer with the recipe's `dynamo_trainer_v1_colocate` preset on one 8-GPU node.
+
+> [!IMPORTANT]
+> The Kubernetes example uses different pins from this page: verl-recipe `242c73fc`, whose `dynamo/REQUIRED_VERL.txt` selects verl `6cbca9ce`, on Dynamo 1.5.1 with vLLM `0.28.0`, the vLLM version that the recipe tests. The vLLM `0.26.0` requirement under [Prepare the Source](#prepare-the-source) applies only to this page's `461b830c` snapshot. The tied-embedding failure from vLLM `0.29.0` applies to both, so the example image stays on Dynamo 1.5.1. Use one set of pins; do not mix them.
+
 ## Current Limitations
 
-- The recipe does not provide one complete native-path Dynamo/vLLM image pin.
+- The recipe does not provide one complete native-path Dynamo/vLLM image pin. The [Kubernetes example](#run-on-kubernetes) builds one for its own pins.
 - The documented policy update is the recipe's colocated CUDA IPC path, not public Dynamo worker discovery or ModelExpress.
 - Policy updates for tied-embedding models on vLLM `0.29.0` or later need a verl core that drops the tied alias from each update bucket. No reviewed recipe snapshot selects such a verl core yet.
 - Multi-node and large-model layouts require separate topology and failure validation.

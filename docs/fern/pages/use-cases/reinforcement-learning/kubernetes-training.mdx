@@ -1,0 +1,292 @@
+---
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+title: Run RL Training on Kubernetes
+sidebar-title: RL Training on Kubernetes
+subtitle: Run Slime and verl training as KubeRay RayJobs with Dynamo serving the rollouts
+---
+
+**Experimental.** These examples run reinforcement learning (RL) training on Kubernetes. The trainer runs as a [KubeRay](https://docs.ray.io/en/latest/cluster/kubernetes/index.html) RayJob from a trainer image that you build from the example, and Dynamo serves every rollout. The images contain everything the runs need, so no Pod installs packages when it starts.
+
+## Choose an Example
+
+| | Slime | verl |
+|---|---|---|
+| Rollout serving | A DynamoGraphDeployment (DGD) with a Dynamo frontend and two SGLang engines | etcd, NATS, a Dynamo frontend with the KV router, and four vLLM engines, all started by verl-recipe inside the Ray head Pod |
+| Trainer | Slime's Megatron trainer on a one-GPU Ray head | verl's Fully Sharded Data Parallel (FSDP) trainer, on the same GPUs as the engines |
+| Policy update | Slime saves each version to a shared volume, and both engines reload it from there | CUDA inter-process communication (IPC) from the trainer to the engines on the same GPUs |
+| Training run | Group Relative Policy Optimization (GRPO) on GSM8K with Qwen3-0.6B, 10 steps | GRPO on GSM8K with Qwen2.5-7B-Instruct, 15 steps |
+| GPUs | Three during training: one per engine and one for the Ray head. The prepare Job uses one before the run | Eight, on one node |
+| Example | [`examples/rl/slime`](https://github.com/ai-dynamo/dynamo/tree/main/examples/rl/slime) | [`examples/rl/verl`](https://github.com/ai-dynamo/dynamo/tree/main/examples/rl/verl) |
+
+Slime can train against rollout engines that it did not start, so the Dynamo operator runs them as a DGD next to the RayJob. verl-recipe starts its own engines, so Dynamo runs inside the Ray job, and the Dynamo operator plays no part.
+
+## Prerequisites
+
+- A KubeRay operator, version 1.7.0 or later, that serves the `ray.io/v1` RayJob API. The software stack in these examples was tested with KubeRay 1.7.1. To install KubeRay with the Dynamo Platform chart or to use an existing installation, see [KubeRay](../../kubernetes/installation/install-dynamo.md#kuberay). The examples need only the KubeRay operator, not the Dynamo operator's KubeRay integration.
+- For Slime, the [Dynamo Platform](../../kubernetes/installation/install-dynamo.md), which runs the DGD, and a storage class that supports `ReadWriteMany`, because the prepare Job, both engines, and the Ray head mount the same volume.
+- For verl, one node with eight H100 or H200 GPUs, which the default image build targets, and a storage class for a `ReadWriteOnce` volume.
+- GPU nodes on `linux/amd64` with a GPU driver that supports CUDA 13 (driver 580 or newer). Both trainer images are built for `linux/amd64` with CUDA 13.
+- Nodes with enough CPU and memory for the Ray head, or `resources` in `rayjob.yaml` adjusted to your nodes. The Slime head requests 16 CPUs and 200 GiB of memory; the verl head requests 64 CPUs and 800 GiB.
+- The NVIDIA device plugin for the `nvidia.com/gpu` resource.
+- A dedicated namespace whose Pod Security admission does not enforce the `restricted` level: the Slime trainer runs as root, and neither example sets the container security settings that `restricted` requires. To limit who can reach the trainer, see [Restrict Network Access](#restrict-network-access).
+- A container registry that the cluster can pull from, and a Docker Buildx builder for `linux/amd64`.
+- `kubectl`, `envsubst`, and a clone of the Dynamo repository. Run the commands on this page from the repository root.
+- For a gated model, a Secret named `hf-token-secret` with an `HF_TOKEN` key in the namespace. The example models do not need it.
+
+## Build the Trainer Images
+
+Dynamo does not publish these trainer images. Build each one from its example and push it to your registry:
+
+| Image | Base | Adds |
+|---|---|---|
+| Slime trainer | `slimerl/slime:nightly-dev-20261027a-cu130`, pinned by digest | The Dynamo rollout generator, the Slime launcher, the RayJob entrypoint, and a weight-file permission hook, in `/opt/dynamo/rl/slime` |
+| verl trainer | `nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.5.1`, pinned by digest | verl, the verl-recipe Dynamo rollout backend, Ray, TransferQueue, flash-attn, and accelerate |
+
+```bash
+export REGISTRY=registry.example.com/rl
+PUSH=1 examples/rl/slime/container/build.sh
+PUSH=1 MAX_JOBS=14 examples/rl/verl/container/build.sh
+```
+
+Each script prints the image reference when it finishes: `${REGISTRY}/dynamo-rl-slime:nightly-dev-20261027a-cu130-dynamo-<commit>` and `${REGISTRY}/dynamo-rl-verl:1.5.1-verl-6cbca9ce`. To choose the reference yourself, set `IMAGE` instead of `REGISTRY`.
+
+- Both images are `linux/amd64`. On another host architecture, build on an amd64 builder, such as BuildKit in your cluster through the buildx Kubernetes driver, and pass its name as `BUILDER`. Each `build.sh` shows an example. That driver runs BuildKit as a privileged Pod unless you pass `--driver-opt rootless=true`, so create the builder in a dedicated namespace on nodes that you trust, and remove it with `docker buildx rm` after the build.
+- The verl build compiles flash-attn, which takes most of the build. Give the builder about 16 vCPUs and 128 GB of memory for `MAX_JOBS=14`, and at least 100 GB of disk. To size the builder or install a prebuilt flash-attn wheel, see [Build the Image](https://github.com/ai-dynamo/dynamo/blob/main/examples/rl/verl/README.md#build-the-image) in the verl example.
+- Each RayJob's `rayVersion` and submitter image tag must match the Ray version of its trainer image, which the image records in the `ai.dynamo.rl.ray-version` label: 2.59.0 for Slime and 2.60.0 for verl.
+
+## Restrict Network Access
+
+<Warning>
+The Ray head in both examples accepts connections without authentication. Anyone who can reach its dashboard and Jobs API on port 8265, its Global Control Service (GCS) on port 6379, or its client port 10001 can run code in the trainer Pod, which runs as root in the Slime image. In the verl example, the head Pod also runs etcd and NATS without authentication and can hold `HF_TOKEN`. The Slime engine Services accept administrative and weight-update requests from any client.
+</Warning>
+
+Run the examples in a dedicated namespace on a cluster that you trust. If the cluster's network plugin enforces NetworkPolicy, admit traffic to the Ray head only from Pods in the namespace, such as the RayJob's submitter Pod, and from the KubeRay operator, which reads the job status from the dashboard. Replace `kuberay` with the namespace of the KubeRay operator, which is the Dynamo Platform namespace for a KubeRay that the chart installs:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ray-head-ingress
+spec:
+  podSelector:
+    matchLabels:
+      ray.io/node-type: head
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kuberay
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: kuberay-operator
+      ports:
+        - port: 8265
+```
+
+Save the policy as `ray-head-ingress.yaml` and apply it with `kubectl apply -n <namespace> -f ray-head-ingress.yaml` before you start a RayJob. Add rules for other clients that must reach the Ray head, such as Prometheus. KubeRay can also require a token for the Ray head through `authOptions` in `rayClusterSpec`; these examples have not been tested with it.
+
+## Run Slime
+
+The manifests are in [`examples/rl/slime/deploy`](https://github.com/ai-dynamo/dynamo/tree/main/examples/rl/slime/deploy), and its README describes how the trainer is wired.
+
+<Steps>
+<Step title="Set the Slime variables" id="slime-variables">
+
+Set the namespace, the storage class, and the images. The Dynamo images are the validated 1.6.1 release; keep the frontend, the SGLang runtime, and `DYNAMO_RUNTIME_VERSION` at the same Dynamo version.
+
+```bash
+export NAMESPACE=<namespace>
+export RWX_STORAGE_CLASS=<rwx-storage-class>
+export SLIME_TRAINER_IMAGE=<registry>/dynamo-rl-slime:<tag>
+export DYNAMO_RUNTIME_VERSION=1.6.1
+export DYNAMO_FRONTEND_IMAGE=nvcr.io/nvidia/ai-dynamo/dynamo-frontend:1.6.1
+export SGLANG_RUNTIME_IMAGE=nvcr.io/nvidia/ai-dynamo/sglang-runtime:1.6.1
+VARS='${RWX_STORAGE_CLASS} ${SLIME_TRAINER_IMAGE} ${DYNAMO_RUNTIME_VERSION} ${DYNAMO_FRONTEND_IMAGE} ${SGLANG_RUNTIME_IMAGE}'
+DEPLOY=examples/rl/slime/deploy
+```
+
+The manifests contain `${VARIABLE}` placeholders. `VARS` limits `envsubst` to these variables, so the shell expansion in the prepare Job stays as written.
+
+</Step>
+<Step title="Prepare the Slime model and data" id="slime-prepare">
+
+Create the shared volume and run the prepare Job:
+
+```bash
+envsubst "$VARS" <"$DEPLOY/pvc.yaml" | kubectl apply -n "$NAMESPACE" -f -
+envsubst "$VARS" <"$DEPLOY/prepare-job.yaml" | kubectl apply -n "$NAMESPACE" -f -
+kubectl wait -n "$NAMESPACE" --for=condition=complete job/slime-dynamo-prepare --timeout=30m
+```
+
+The `slime-dynamo-prepare` Job downloads Qwen3-0.6B and GSM8K to the `slime-dynamo-data` volume, converts the checkpoint to Megatron `torch_dist` format on one GPU, and creates the weight-update directory. If the Job fails, `kubectl wait` waits until its timeout; check the Job with `kubectl logs -n "$NAMESPACE" job/slime-dynamo-prepare`. To rerun the Job, delete it and apply it again; it skips the steps that finished. Before you use a shared file system, read the notes in [`pvc.yaml`](https://github.com/ai-dynamo/dynamo/blob/main/examples/rl/slime/deploy/pvc.yaml).
+
+</Step>
+<Step title="Deploy the rollout fleet" id="slime-fleet">
+
+```bash
+envsubst "$VARS" <"$DEPLOY/dgd.yaml" | kubectl apply -n "$NAMESPACE" -f -
+kubectl wait -n "$NAMESPACE" --for=condition=Ready dgd/slime-sglang --timeout=15m
+```
+
+Both engines of the `slime-sglang` DGD load the checkpoint from the volume. Slime sends rollout requests to the Dynamo frontend through the `slime-sglang-rollout:8000` Service, and control and weight-update requests to each engine through `slime-sglang-engine-0:30000` and `slime-sglang-engine-1:30000`.
+
+</Step>
+<Step title="Start the Slime trainer" id="slime-trainer">
+
+```bash
+envsubst "$VARS" <"$DEPLOY/rayjob.yaml" | kubectl apply -n "$NAMESPACE" -f -
+kubectl wait -n "$NAMESPACE" --for=jsonpath='{.status.jobDeploymentStatus}'=Running \
+  rayjob/slime-grpo --timeout=30m
+until kubectl logs -n "$NAMESPACE" job/slime-grpo >/dev/null 2>&1; do sleep 5; done
+kubectl logs -n "$NAMESPACE" -f job/slime-grpo
+```
+
+KubeRay starts a one-Pod Ray cluster from the trainer image. A submitter Job, also named `slime-grpo`, runs `ray job submit` and follows the driver log. KubeRay reports `Running` when it creates that Job, so the `until` loop waits for the submitter Pod to start. The entrypoint waits until both engines and the frontend pass their health checks, then runs 10 GRPO steps. KubeRay deletes the Ray cluster 60 seconds after the job ends.
+
+</Step>
+<Step title="Check the Slime run" id="slime-check">
+
+```bash
+kubectl get rayjob -n "$NAMESPACE" slime-grpo
+```
+
+`JOB STATUS` is `SUCCEEDED` when training ends. Count the weight reloads on each engine:
+
+```bash
+for role in worker-0 worker-1; do
+  pod=$(kubectl get pod -n "$NAMESPACE" -l dynamo.nvidia.com/slime-role="$role" -o name)
+  echo "$role: $(kubectl logs -n "$NAMESPACE" "$pod" | grep -c '"POST /update_weights_from_disk HTTP/1.1" 200')"
+done
+```
+
+Each engine reloads the weights once at startup and once per step:
+
+```text
+worker-0: 11
+worker-1: 11
+```
+
+</Step>
+<Step title="Clean up the Slime example" id="slime-clean-up">
+
+```bash
+kubectl delete rayjob -n "$NAMESPACE" slime-grpo
+envsubst "$VARS" <"$DEPLOY/dgd.yaml" | kubectl delete -n "$NAMESPACE" -f -
+kubectl delete job -n "$NAMESPACE" slime-dynamo-prepare
+```
+
+To remove the model and the data, also delete the `slime-dynamo-data` PersistentVolumeClaim. A volume with the `Retain` reclaim policy keeps the files.
+
+</Step>
+</Steps>
+
+<Note>
+The example sends each policy update through the shared volume with `--update-weight-transport disk`. Disk updates use only stock SGLang endpoints on each engine, `pause_generation`, `flush_cache`, `update_weights_from_disk`, and `continue_generation`, so the trainer and engine images do not need matching NCCL builds. Slime trains as root and saves each weight shard with mode `0600`, but the Dynamo SGLang runtime runs as uid 1000, so the trainer image adds the `dynamo_weight_sync.make_weights_readable` hook. The hook makes each saved version readable before the engines reload it.
+</Note>
+
+## Run verl
+
+The image and the manifests are in [`examples/rl/verl`](https://github.com/ai-dynamo/dynamo/tree/main/examples/rl/verl), and its README describes the image and Pod contract.
+
+<Steps>
+<Step title="Set the verl variables" id="verl-variables">
+
+```bash
+export NAMESPACE=<namespace>
+export STORAGE_CLASS=<storage-class>
+export VERL_TRAINER_IMAGE=<registry>/dynamo-rl-verl:1.5.1-verl-6cbca9ce
+VARS='${STORAGE_CLASS} ${VERL_TRAINER_IMAGE}'
+```
+
+</Step>
+<Step title="Prepare the verl model and data" id="verl-prepare">
+
+```bash
+envsubst "$VARS" < examples/rl/verl/deploy/pvc.yaml | kubectl -n "$NAMESPACE" apply -f -
+envsubst "$VARS" < examples/rl/verl/deploy/prepare-job.yaml | kubectl -n "$NAMESPACE" apply -f -
+kubectl -n "$NAMESPACE" wait --for=condition=complete job/verl-dynamo-prepare --timeout=60m
+```
+
+The CPU-only `verl-dynamo-prepare` Job downloads Qwen2.5-7B-Instruct and writes GSM8K in verl's parquet format to the `verl-dynamo-data` volume. With a zonal storage class, the first Pod that mounts the volume fixes its zone, so run the Job in the zone of the GPU node. See the comment in [`prepare-job.yaml`](https://github.com/ai-dynamo/dynamo/blob/main/examples/rl/verl/deploy/prepare-job.yaml).
+
+</Step>
+<Step title="Start verl training" id="verl-train">
+
+```bash
+envsubst "$VARS" < examples/rl/verl/deploy/rayjob.yaml | kubectl -n "$NAMESPACE" apply -f -
+kubectl -n "$NAMESPACE" wait --for=jsonpath='{.status.jobDeploymentStatus}'=Running rayjob/verl-grpo --timeout=30m
+kubectl -n "$NAMESPACE" logs -f job/verl-grpo --pod-running-timeout=10m
+```
+
+The entrypoint is verl's `python3 -m verl.trainer.main_ppo` with the recipe's `dynamo_trainer_v1_colocate` preset from `/opt/verl/recipe/dynamo/config`, followed by Hydra overrides. Inside the Ray head Pod, the recipe starts etcd, NATS, a Dynamo frontend with the KV router, and four vLLM engines with tensor parallelism 2. If `kubectl logs` returns before the job ends, run it again.
+
+</Step>
+<Step title="Check the verl run" id="verl-check">
+
+```bash
+kubectl -n "$NAMESPACE" get rayjob verl-grpo
+```
+
+`JOB STATUS` is `SUCCEEDED` after 15 training steps. The driver log shows a validation score for `openai/gsm8k` before training and every 5 steps. The RayJob sets `VERL_DYNAMO_REFIT_STRICT=1`, so a failed weight-update self-test fails the run. The Dynamo frontend and engine logs are on the volume in `/data/runs/verl-grpo/dynamo-logs`.
+
+</Step>
+<Step title="Clean up the verl example" id="verl-clean-up">
+
+```bash
+kubectl -n "$NAMESPACE" delete rayjob verl-grpo
+kubectl -n "$NAMESPACE" delete job verl-dynamo-prepare
+```
+
+Delete the RayJob before you apply it again; the next run reuses `/data/runs/verl-grpo`. To remove the model and the data, also delete the `verl-dynamo-data` PersistentVolumeClaim.
+
+</Step>
+</Steps>
+
+<Warning>
+The verl image stays on Dynamo 1.5.1, which ships vLLM 0.28.0. Dynamo 1.6 ships vLLM 0.31.0, and from vLLM 0.29.0 on, policy updates fail for models with tied embeddings, such as Qwen2.5-0.5B, with the verl commit that the recipe pins. The image pins verl-recipe `242c73fc` and verl `6cbca9ce`, newer than the snapshot on [verl Integration](verl.md#prepare-the-source). Use one set of pins; do not mix them.
+</Warning>
+
+## Change the Training Arguments
+
+Each RayJob entrypoint combines Dynamo wiring with the framework's own training arguments. Change the training arguments, such as the data, batch sizes, and optimizer settings, but keep the wiring.
+
+In both examples, keep `$`, `;`, `&`, `|`, `#`, single quotes, and backticks out of the `entrypoint`. In `K8sJobMode`, the submitter Pod's shell parses the entrypoint before Ray receives it. Put a value that contains spaces in double quotes.
+
+### Slime
+
+- Keep `bash /opt/dynamo/rl/slime/rayjob-entrypoint.sh` at the start of the entrypoint. It waits for the engines and the frontend, then runs `launch-slime.sh`, which adds the engine list, the `dynamo_generate.generate_streaming` generator, and incremental streaming.
+- Keep the disk weight updates: `--update-weight-mode full`, `--update-weight-transport disk`, `--update-weight-disk-dir /data/weight-updates`, and `--custom-update-weight-post-write-path dynamo_weight_sync.make_weights_readable`.
+- Keep the `runtimeEnvYAML` variables. Ray workers do not inherit the driver's shell, and the generator runs in a Ray worker.
+- Do not add `--use-score-centering`; Slime rejects it with streaming rollouts.
+- To change the model, change these together: the downloads and the model script in `prepare-job.yaml`, `--model-path` and `--served-model-name` in `dgd.yaml`, and `SLIME_MODEL_ARGS_SCRIPT`, `--hf-checkpoint`, and `--ref-load` in `rayjob.yaml`.
+- To add an engine, add a `worker-N` component with one replica and a `slime-sglang-engine-N` Service to `dgd.yaml`, then add the Service address to `DYNAMO_ENGINE_ADDRS` in `rayjob.yaml`.
+
+### verl
+
+- Keep `actor_rollout_ref.rollout.name=dynamo`, `actor_rollout_ref.rollout.mode=async`, and the `++actor_rollout_ref.rollout.engine_kwargs.dynamo.*` overrides. Keys under `engine_kwargs.dynamo` need the `++` prefix.
+- Keep `trainer.n_gpus_per_node` equal to the GPUs of the Ray Pod, and tensor parallelism within one node.
+- Keep the head container's environment. See [Image and Pod Contract](https://github.com/ai-dynamo/dynamo/blob/main/examples/rl/verl/README.md#image-and-pod-contract) in the verl example.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Both Slime engines exit at the first weight update, with `FileNotFoundError` for a `.safetensors` file | The engines run as uid 1000 and cannot read shards saved with mode `0600` | Keep `--custom-update-weight-post-write-path dynamo_weight_sync.make_weights_readable` in the entrypoint |
+| Slime engine Pods stay in `ContainerCreating` | The Container Storage Interface (CSI) driver declares `fsGroupPolicy: File`, so the kubelet re-owns every file on the volume for the DGD Pods' `fsGroup` 1000 | Use a volume that holds nothing else, such as the Azure Managed Lustre sub-directory volume that `pvc.yaml` describes |
+| The Slime driver log shows `libcuda.so.1: cannot open shared object file` | The Ray head has no GPU | Keep `nvidia.com/gpu: "1"` and `num-gpus: "1"` on the head |
+| An engine Pod restarts during a Slime run | Slime does not recover an external engine | Delete the RayJob, wait until the DGD is `Ready`, and apply the RayJob again |
+| A verl engine never registers with the frontend, and the run fails | An intermittent startup failure; the recipe waits `VERL_DYNAMO_FE_READY_TIMEOUT` seconds, 600 by default | Delete the RayJob and apply it again |
+| The verl run fails on file permissions | The example runs as uid 1000, and the GPU validation of this software stack ran as root | Check that uid 1000 can write the volume, or run the head Pod as root, as [Change the Run](https://github.com/ai-dynamo/dynamo/blob/main/examples/rl/verl/README.md#change-the-run) describes |
+
+## Current Limitations
+
+- The Slime example uses a fixed set of two engines. Slime does not recover an engine that Kubernetes replaces, so restart the RayJob after an engine Pod is replaced.
+- Kubernetes schedules the DGD and the RayJob independently. Apply the RayJob after the DGD is `Ready`.
+- The Ray heads and the Slime engine Services accept requests without authentication; see [Restrict Network Access](#restrict-network-access).
+- The verl example runs on one node, and the recipe is tested on one node. More nodes need a Ray worker group with the same Pod template, a `ReadWriteMany` volume, and a matching `trainer.nnodes`.
+- Both RayJobs use `K8sJobMode` submission, which KubeRay rejects when its KAI Scheduler integration is enabled.
