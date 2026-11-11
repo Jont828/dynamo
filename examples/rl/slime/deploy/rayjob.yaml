@@ -125,12 +125,12 @@ spec:
           # The Slime image is linux/amd64 only.
           nodeSelector:
             kubernetes.io/arch: amd64
-          # Tolerates the nvidia.com/gpu=true:NoSchedule taint, as dgd.yaml
-          # does. Adapt it to the taints of your GPU nodes.
+          # Tolerates a NoSchedule taint on key nvidia.com/gpu with any value.
+          # Keep the operator Exists; prepare-job.yaml explains why. Adapt it
+          # to the taints of your GPU nodes.
           tolerations:
             - key: nvidia.com/gpu
-              operator: Equal
-              value: "true"
+              operator: Exists
               effect: NoSchedule
           containers:
             - name: ray-head

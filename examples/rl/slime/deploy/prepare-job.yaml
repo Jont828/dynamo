@@ -35,12 +35,17 @@ spec:
       # The Slime image is linux/amd64 only.
       nodeSelector:
         kubernetes.io/arch: amd64
-      # Tolerates the nvidia.com/gpu=true:NoSchedule taint, as ../dynamo.yaml
-      # does. Adapt it to the taints of your GPU nodes.
+      # Tolerates a NoSchedule taint on key nvidia.com/gpu with any value, such
+      # as nvidia.com/gpu=true:NoSchedule. Keep the operator Exists. The
+      # ExtendedResourceToleration admission plugin adds this exact toleration
+      # to Pods that request nvidia.com/gpu. If an Equal toleration sits next to
+      # it, PodTolerationRestriction drops the Equal one on every Pod update,
+      # and the API server rejects the update. AKS enables both plugins. The Job
+      # controller then cannot remove its tracking finalizer, so the Job never
+      # completes. Adapt the toleration to the taints of your GPU nodes.
       tolerations:
         - key: nvidia.com/gpu
-          operator: Equal
-          value: "true"
+          operator: Exists
           effect: NoSchedule
       containers:
         - name: prepare
