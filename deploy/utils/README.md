@@ -1,6 +1,6 @@
 # Kubernetes utilities for Dynamo Benchmarking and Profiling
 
-This directory contains utilities and manifests for Dynamo benchmarking and profiling workflows.
+This directory holds the scripts, Python helpers, and manifests that Dynamo's benchmarking and profiling workflows use.
 
 ## Prerequisites
 
