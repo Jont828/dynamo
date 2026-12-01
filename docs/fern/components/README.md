@@ -172,9 +172,10 @@ import { SlimeRLLoop } from "@/components/SlimeRLLoop";
 
 On the Slime Integration overview only. It takes no props and renders its own
 styles from `SlimeClusterMapStyles.tsx`. It places the tutorial's Pods on a
-Kubernetes cluster, and its term buttons highlight what each overlapping term
-(node, Pod, Ray cluster, RayJob, and so on) covers. Its Pods follow the Slime
-tutorial pages.
+Kubernetes cluster. Each term button (node, Pod, operator, RayJob, RayCluster,
+and so on) shows a short definition on hover, and selecting one highlights
+what the term covers and draws its path through the cluster as numbered
+arrows. Its Pods and paths follow the Slime tutorial pages.
 
 ```mdx
 import { SlimeClusterMap } from "@/components/SlimeClusterMap";

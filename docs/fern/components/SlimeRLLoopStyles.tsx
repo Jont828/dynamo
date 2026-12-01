@@ -10,7 +10,7 @@
  * here fails the hook instead of the docs build.
  *
  * The palette matches SlimeIntegrationMapStyles: NVIDIA green for inference,
- * amber for training, slate for Ray and KubeRay, and gray for inputs. Each
+ * amber for training, violet for Ray and KubeRay, and gray for inputs. Each
  * slrl-tone--* class sets the three tone variables that the rules below read.
  * Fern sets the dark theme as a .dark class on the root element.
  */
@@ -29,9 +29,9 @@ const SLIME_RL_LOOP_CSS = `
   --slrl-amber: #d97706;
   --slrl-amber-ink: #92400e;
   --slrl-amber-tint: #fef5e7;
-  --slrl-slate: #64748b;
-  --slrl-slate-ink: #374151;
-  --slrl-slate-tint: #f2f4f7;
+  --slrl-violet: #7c3aed;
+  --slrl-violet-ink: #5b21b6;
+  --slrl-violet-tint: #f5f3ff;
   --slrl-gray: #9ca3af;
   --slrl-gray-ink: #3f4752;
   --slrl-gray-tint: #f4f5f7;
@@ -57,9 +57,9 @@ const SLIME_RL_LOOP_CSS = `
   --slrl-amber: #f59e0b;
   --slrl-amber-ink: #fbbf24;
   --slrl-amber-tint: #1f1405;
-  --slrl-slate: #94a3b8;
-  --slrl-slate-ink: #cbd5e1;
-  --slrl-slate-tint: #111418;
+  --slrl-violet: #a78bfa;
+  --slrl-violet-ink: #c4b5fd;
+  --slrl-violet-tint: #17122b;
   --slrl-gray: #6b7280;
   --slrl-gray-ink: #d1d5db;
   --slrl-gray-tint: #17191c;
@@ -85,10 +85,10 @@ const SLIME_RL_LOOP_CSS = `
   --slrl-tone-tint: var(--slrl-amber-tint);
 }
 
-.slrl-tone--slate {
-  --slrl-tone: var(--slrl-slate);
-  --slrl-tone-ink: var(--slrl-slate-ink);
-  --slrl-tone-tint: var(--slrl-slate-tint);
+.slrl-tone--violet {
+  --slrl-tone: var(--slrl-violet);
+  --slrl-tone-ink: var(--slrl-violet-ink);
+  --slrl-tone-tint: var(--slrl-violet-tint);
 }
 
 .slrl-tone--neutral {
@@ -406,9 +406,9 @@ const SLIME_RL_LOOP_CSS = `
 }
 
 .slrl-seg button[aria-pressed="true"] {
-  background: var(--slrl-slate-tint);
-  color: var(--slrl-slate-ink);
-  box-shadow: inset 0 0 0 1px var(--slrl-slate);
+  background: var(--slrl-violet-tint);
+  color: var(--slrl-violet-ink);
+  box-shadow: inset 0 0 0 1px var(--slrl-violet);
 }
 
 .slrl-seg button:last-child[aria-pressed="true"] {
@@ -581,7 +581,7 @@ const SLIME_RL_LOOP_CSS = `
 
 .slrl-compare thead th.is-current:nth-child(2),
 .slrl-compare td.is-current:nth-child(2) {
-  background: var(--slrl-slate-tint);
+  background: var(--slrl-violet-tint);
 }
 
 .slrl-compare thead th.is-current:nth-child(3),
@@ -769,8 +769,8 @@ const SLIME_RL_LOOP_CSS = `
   animation: slrl-in 0.45s ease both;
 }
 
-.slrl-wire__label--on-slate {
-  stroke: var(--slrl-slate-tint);
+.slrl-wire__label--on-violet {
+  stroke: var(--slrl-violet-tint);
 }
 
 .slrl-wire__label--on-green {
