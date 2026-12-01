@@ -9,9 +9,11 @@
  * template literals by that filename, so a stray backtick or interpolation
  * here fails the hook instead of the docs build.
  *
- * The palette follows the RL overview diagram (rl-dynamo-components.svg):
- * NVIDIA green for Dynamo, amber for the training framework, and slate for
- * KubeRay. Fern sets the dark theme as a .dark class on the root element.
+ * The palette takes NVIDIA green for Dynamo and amber for the training
+ * framework from the RL overview diagram (rl-dynamo-components.svg), and uses
+ * violet for KubeRay, because a gray KubeRay zone reads as background. The
+ * other Slime overview widgets use the same three colors. Fern sets the dark
+ * theme as a .dark class on the root element.
  */
 const SLIME_INTEGRATION_MAP_CSS = `
 .slmap {
@@ -29,9 +31,9 @@ const SLIME_INTEGRATION_MAP_CSS = `
   --slmap-amber: #d97706;
   --slmap-amber-ink: #92400e;
   --slmap-amber-tint: #fef5e7;
-  --slmap-slate: #64748b;
-  --slmap-slate-ink: #374151;
-  --slmap-slate-tint: #f2f4f7;
+  --slmap-violet: #7c3aed;
+  --slmap-violet-ink: #5b21b6;
+  --slmap-violet-tint: #f5f3ff;
   container-type: inline-size;
   margin: 1.5rem 0 2rem;
   color: var(--slmap-text);
@@ -53,9 +55,9 @@ const SLIME_INTEGRATION_MAP_CSS = `
   --slmap-amber: #f59e0b;
   --slmap-amber-ink: #fbbf24;
   --slmap-amber-tint: #1f1405;
-  --slmap-slate: #94a3b8;
-  --slmap-slate-ink: #cbd5e1;
-  --slmap-slate-tint: #111418;
+  --slmap-violet: #a78bfa;
+  --slmap-violet-ink: #c4b5fd;
+  --slmap-violet-tint: #17122b;
 }
 
 .slmap *,
@@ -105,9 +107,9 @@ const SLIME_INTEGRATION_MAP_CSS = `
 }
 
 .slmap-owner--kuberay {
-  --slmap-owner: var(--slmap-slate);
-  --slmap-owner-ink: var(--slmap-slate-ink);
-  --slmap-owner-tint: var(--slmap-slate-tint);
+  --slmap-owner: var(--slmap-violet);
+  --slmap-owner-ink: var(--slmap-violet-ink);
+  --slmap-owner-tint: var(--slmap-violet-tint);
 }
 
 .slmap-owner__eyebrow {
@@ -375,9 +377,9 @@ const SLIME_INTEGRATION_MAP_CSS = `
 }
 
 .slmap-tag--kuberay {
-  background: var(--slmap-slate-tint);
-  color: var(--slmap-slate-ink);
-  box-shadow: inset 0 0 0 1px var(--slmap-slate);
+  background: var(--slmap-violet-tint);
+  color: var(--slmap-violet-ink);
+  box-shadow: inset 0 0 0 1px var(--slmap-violet);
 }
 
 .slmap-footnote {
@@ -395,8 +397,8 @@ const SLIME_INTEGRATION_MAP_CSS = `
 }
 
 .slmap-zone--ray {
-  fill: var(--slmap-slate-tint);
-  stroke: var(--slmap-slate);
+  fill: var(--slmap-violet-tint);
+  stroke: var(--slmap-violet);
 }
 
 .slmap-zone--dgd {
@@ -432,7 +434,7 @@ const SLIME_INTEGRATION_MAP_CSS = `
 }
 
 .slmap-zone-label--ray {
-  fill: var(--slmap-slate-ink);
+  fill: var(--slmap-violet-ink);
 }
 
 .slmap-zone-label--dgd,
@@ -563,7 +565,7 @@ const SLIME_INTEGRATION_MAP_CSS = `
 }
 
 .slmap-wire-label--on-ray {
-  stroke: var(--slmap-slate-tint);
+  stroke: var(--slmap-violet-tint);
 }
 
 .slmap-wire-label.is-active.slmap-tone--green {

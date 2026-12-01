@@ -32,7 +32,7 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { SlimeRLLoopStyles } from "./SlimeRLLoopStyles";
 
-type Tone = "green" | "amber" | "slate" | "neutral";
+type Tone = "green" | "amber" | "violet" | "neutral";
 type PartId = "model" | "dataset" | "sglang" | "megatron" | "slime" | "ray" | "kuberay" | "dynamo";
 type Point = readonly [number, number];
 type Anchor = "start" | "middle" | "end";
@@ -108,7 +108,7 @@ const PARTS: ReadonlyArray<{
     id: "ray",
     name: "Ray",
     kind: "Distributed Python",
-    tone: "slate",
+    tone: "violet",
     step: 3,
     about:
       "Runs Python across GPUs and machines. Slime starts each long-running piece, such as the trainer, as a Ray actor: a process that other code can call like an object.",
@@ -117,7 +117,7 @@ const PARTS: ReadonlyArray<{
     id: "kuberay",
     name: "KubeRay",
     kind: "Ray on Kubernetes",
-    tone: "slate",
+    tone: "violet",
     step: 3,
     about:
       "A Kubernetes operator for Ray. You describe a Ray cluster and the job to run on it in a RayJob. KubeRay creates the Pods and runs the job, and the tutorial has it delete the Pods when the job ends.",
@@ -211,7 +211,7 @@ type Label = {
   y: number;
   anchor?: Anchor;
   /** The zone tint under the label, so its halo matches. Default: the panel. */
-  on?: "slate" | "green";
+  on?: "violet" | "green";
 };
 
 type WireSpec = {
@@ -314,7 +314,7 @@ function engines(sub: string): NodeSpec[] {
   }));
 }
 
-function batch(on?: "slate"): WireSpec {
+function batch(on?: "violet"): WireSpec {
   return {
     id: "batch",
     tone: "amber",
@@ -550,7 +550,7 @@ function rayScene(): Scene {
         y: 16,
         w: 780,
         h: 314,
-        tone: "slate",
+        tone: "violet",
         label: "RAY CLUSTER",
         owner: "KubeRay creates it from a RayJob",
       },
@@ -588,10 +588,10 @@ function rayScene(): Scene {
           ],
           true,
         ),
-        label: { text: "requests", x: 282, y: 92, on: "slate" },
+        label: { text: "requests", x: 282, y: 92, on: "violet" },
       },
       ...ROUTES,
-      batch("slate"),
+      batch("violet"),
       {
         id: "weights",
         tone: "amber",
@@ -599,7 +599,7 @@ function rayScene(): Scene {
           [226, 276],
           [548, 276],
         ]),
-        label: { text: "new weights · NCCL, GPU to GPU", x: 387, y: 268, on: "slate" },
+        label: { text: "new weights · NCCL, GPU to GPU", x: 387, y: 268, on: "violet" },
       },
     ],
   };
@@ -609,7 +609,7 @@ function dynamoScene(): Scene {
   return {
     aria: "The Ray head Pod holds Slime and Megatron-LM. A DynamoGraphDeployment holds the Dynamo frontend and two SGLang engines. Slime sends rollout requests to the frontend, pauses and reloads each engine directly, and passes new weights through a shared volume.",
     zones: [
-      { id: "ray", x: 10, y: 16, w: 236, h: 314, tone: "slate", label: "RAY HEAD POD", owner: "KubeRay" },
+      { id: "ray", x: 10, y: 16, w: 236, h: 314, tone: "violet", label: "RAY HEAD POD", owner: "KubeRay" },
       {
         id: "dgd",
         x: 322,
@@ -668,7 +668,7 @@ function dynamoScene(): Scene {
         label: { text: "/generate", x: 284, y: 92 },
       },
       ...ROUTES,
-      batch("slate"),
+      batch("violet"),
       {
         id: "control",
         tone: "amber",

@@ -10,10 +10,11 @@
  * here fails the hook instead of the docs build.
  *
  * The palette matches SlimeIntegrationMapStyles: NVIDIA green for Dynamo and
- * inference, amber for training, and slate for KubeRay. Kubernetes terms add
- * a blue highlight, so the three groups of terms stay apart. The selected
- * term's group sets --slclu-lens on the root. Fern sets the dark theme as a
- * .dark class on the root element.
+ * inference, amber for training, and violet for Ray and KubeRay. Kubernetes
+ * terms add blue, so the three groups of terms stay apart. The selected term's
+ * group sets --slclu-lens on the root, and the path arrows, step numbers, and
+ * highlights take that color. Fern sets the dark theme as a .dark class on the
+ * root element.
  */
 const SLIME_CLUSTER_MAP_CSS = `
 .slclu {
@@ -31,15 +32,19 @@ const SLIME_CLUSTER_MAP_CSS = `
   --slclu-amber: #d97706;
   --slclu-amber-ink: #92400e;
   --slclu-amber-tint: #fef5e7;
-  --slclu-slate: #64748b;
-  --slclu-slate-ink: #374151;
-  --slclu-slate-tint: #f2f4f7;
+  --slclu-violet: #7c3aed;
+  --slclu-violet-ink: #5b21b6;
+  --slclu-violet-tint: #f5f3ff;
   --slclu-blue: #2563eb;
   --slclu-blue-ink: #1d4ed8;
   --slclu-blue-tint: #eff4ff;
+  --slclu-tip-bg: #1f2328;
+  --slclu-tip-text: #f3f4f6;
   --slclu-lens: var(--slclu-blue);
   --slclu-lens-ink: var(--slclu-blue-ink);
   --slclu-lens-tint: var(--slclu-blue-tint);
+  --slclu-lens-on: #ffffff;
+  position: relative;
   container-type: inline-size;
   margin: 1.5rem 0 2rem;
   color: var(--slclu-text);
@@ -61,12 +66,14 @@ const SLIME_CLUSTER_MAP_CSS = `
   --slclu-amber: #f59e0b;
   --slclu-amber-ink: #fbbf24;
   --slclu-amber-tint: #1f1405;
-  --slclu-slate: #94a3b8;
-  --slclu-slate-ink: #cbd5e1;
-  --slclu-slate-tint: #111418;
+  --slclu-violet: #a78bfa;
+  --slclu-violet-ink: #c4b5fd;
+  --slclu-violet-tint: #17122b;
   --slclu-blue: #60a5fa;
   --slclu-blue-ink: #93c5fd;
   --slclu-blue-tint: #0b1526;
+  --slclu-tip-bg: #2a2f36;
+  --slclu-lens-on: #000000;
 }
 
 .slclu *,
@@ -79,15 +86,16 @@ const SLIME_CLUSTER_MAP_CSS = `
   --slclu-lens: var(--slclu-green);
   --slclu-lens-ink: var(--slclu-green-ink);
   --slclu-lens-tint: var(--slclu-green-tint);
+  --slclu-lens-on: #000000;
 }
 
 .slclu--ray {
-  --slclu-lens: var(--slclu-slate);
-  --slclu-lens-ink: var(--slclu-slate-ink);
-  --slclu-lens-tint: var(--slclu-slate-tint);
+  --slclu-lens: var(--slclu-violet);
+  --slclu-lens-ink: var(--slclu-violet-ink);
+  --slclu-lens-tint: var(--slclu-violet-tint);
 }
 
-/* ---- Term buttons ---- */
+/* ---- Term buttons and their tooltip ---- */
 
 .slclu-terms {
   display: flex;
@@ -116,9 +124,9 @@ const SLIME_CLUSTER_MAP_CSS = `
 }
 
 .slclu-terms__group--ray {
-  --slclu-group: var(--slclu-slate);
-  --slclu-group-ink: var(--slclu-slate-ink);
-  --slclu-group-tint: var(--slclu-slate-tint);
+  --slclu-group: var(--slclu-violet);
+  --slclu-group-ink: var(--slclu-violet-ink);
+  --slclu-group-tint: var(--slclu-violet-tint);
 }
 
 .slclu-terms__label {
@@ -161,6 +169,54 @@ const SLIME_CLUSTER_MAP_CSS = `
   outline-offset: 2px;
 }
 
+.slclu-tip {
+  position: absolute;
+  z-index: 30;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--slclu-tip-bg);
+  color: var(--slclu-tip-text);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+  animation: slclu-tip-in 0.15s ease-out both;
+}
+
+.dark .slclu-tip {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.slclu-tip::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: calc(var(--slclu-caret) - 5px);
+  width: 10px;
+  height: 10px;
+  background: var(--slclu-tip-bg);
+  transform: rotate(45deg);
+}
+
+.slclu-tip__term {
+  display: block;
+  margin-bottom: 2px;
+  font-weight: 700;
+}
+
+.slclu-tip--kubernetes .slclu-tip__term {
+  color: #93c5fd;
+}
+
+.slclu-tip--dynamo .slclu-tip__term {
+  color: #a6dc4f;
+}
+
+.slclu-tip--ray .slclu-tip__term {
+  color: #c4b5fd;
+}
+
 /* ---- Diagram ---- */
 
 .slclu-stage {
@@ -175,26 +231,53 @@ const SLIME_CLUSTER_MAP_CSS = `
 .slclu-svg {
   display: block;
   width: 100%;
-  min-width: 600px;
+  min-width: 640px;
   height: auto;
   font-family: inherit;
 }
 
-.slclu-annot text {
+.slclu-you rect {
+  fill: var(--slclu-surface);
+  stroke: var(--slclu-faint);
+  stroke-width: 1.25;
+  transition: stroke 0.2s ease, fill 0.2s ease;
+}
+
+.slclu-you text {
   fill: var(--slclu-muted);
   font-family: RobotoMono, ui-monospace, monospace;
   font-size: 11px;
   font-weight: 700;
 }
 
-.slclu-annot path {
-  fill: none;
-  stroke: var(--slclu-wire);
+.slclu-you.is-lit rect {
+  fill: var(--slclu-lens-tint);
+  stroke: var(--slclu-lens);
   stroke-width: 1.75;
 }
 
-.slclu-annot polygon {
+.slclu-you.is-lit text {
+  fill: var(--slclu-lens-ink);
+}
+
+.slclu-entry path,
+.slclu-mounts path {
+  fill: none;
+  stroke: var(--slclu-wire);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.slclu-entry polygon,
+.slclu-mounts polygon {
   fill: var(--slclu-wire);
+}
+
+.slclu-mounts text {
+  fill: var(--slclu-muted);
+  font-family: RobotoMono, ui-monospace, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
 }
 
 .slclu-frame {
@@ -212,6 +295,12 @@ const SLIME_CLUSTER_MAP_CSS = `
   letter-spacing: 0.12em;
 }
 
+.slclu-note {
+  fill: var(--slclu-muted);
+  font-size: 11px;
+  font-style: italic;
+}
+
 .slclu-box__bg {
   fill: var(--slclu-surface);
   stroke: var(--slclu-rule);
@@ -219,8 +308,7 @@ const SLIME_CLUSTER_MAP_CSS = `
   transition: stroke 0.2s ease, stroke-width 0.2s ease, fill 0.2s ease;
 }
 
-.slclu-box--control .slclu-box__bg,
-.slclu-box--addons .slclu-box__bg {
+.slclu-box--control .slclu-box__bg {
   fill: var(--slclu-panel);
   stroke-dasharray: 5 4;
   stroke: var(--slclu-faint);
@@ -232,9 +320,20 @@ const SLIME_CLUSTER_MAP_CSS = `
   stroke-dasharray: 5 4;
 }
 
+.slclu-sub {
+  fill: var(--slclu-surface);
+  stroke: var(--slclu-rule);
+  stroke-width: 1;
+}
+
+.slclu-sub__text {
+  fill: var(--slclu-muted);
+  font-size: 12px;
+}
+
 .slclu-box__title {
   fill: var(--slclu-text);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
 }
 
@@ -277,43 +376,6 @@ const SLIME_CLUSTER_MAP_CSS = `
   opacity: 0.35;
 }
 
-.slclu-watch path {
-  fill: none;
-  stroke: var(--slclu-faint);
-  stroke-width: 1.5;
-  stroke-dasharray: 4 3;
-}
-
-.slclu-watch polygon {
-  fill: var(--slclu-faint);
-}
-
-.slclu-watch text {
-  fill: var(--slclu-muted);
-  font-family: RobotoMono, ui-monospace, monospace;
-  font-size: 10.5px;
-  font-weight: 700;
-}
-
-.slclu-watch.is-lit path {
-  stroke: var(--slclu-lens);
-  stroke-width: 2;
-}
-
-.slclu-watch.is-lit polygon {
-  fill: var(--slclu-lens);
-}
-
-.slclu-watch.is-lit text {
-  fill: var(--slclu-lens-ink);
-}
-
-.slclu-gpus__label {
-  fill: var(--slclu-muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-
 .slclu-gpu {
   stroke-width: 1.25;
 }
@@ -331,24 +393,6 @@ const SLIME_CLUSTER_MAP_CSS = `
 .slclu-gpu--free {
   fill: var(--slclu-surface);
   stroke: var(--slclu-faint);
-}
-
-.slclu-mounts path {
-  fill: none;
-  stroke: var(--slclu-wire);
-  stroke-width: 1.5;
-  stroke-dasharray: 4 3;
-}
-
-.slclu-mounts polygon {
-  fill: var(--slclu-wire);
-}
-
-.slclu-mounts text {
-  fill: var(--slclu-muted);
-  font-family: RobotoMono, ui-monospace, monospace;
-  font-size: 10.5px;
-  font-weight: 700;
 }
 
 .slclu-file rect {
@@ -369,16 +413,18 @@ const SLIME_CLUSTER_MAP_CSS = `
 
 .slclu-pod--dynamo {
   --slclu-owner: var(--slclu-green);
+  --slclu-owner-tint: var(--slclu-green-tint);
 }
 
 .slclu-pod--kuberay {
-  --slclu-owner: var(--slclu-slate);
+  --slclu-owner: var(--slclu-violet);
+  --slclu-owner-tint: var(--slclu-violet-tint);
 }
 
 .slclu-pod__box {
   fill: var(--slclu-surface);
   stroke: var(--slclu-owner);
-  stroke-width: 1.5;
+  stroke-width: 1.75;
   transition: stroke 0.2s ease, stroke-width 0.2s ease;
 }
 
@@ -457,31 +503,119 @@ const SLIME_CLUSTER_MAP_CSS = `
   fill: #000000;
 }
 
-/* ---- Status and legend ---- */
+/* ---- A selected term's path ---- */
 
-.slclu-status {
-  min-height: 92px;
-  padding: 12px 2px 4px;
+.slclu-flow__step,
+.slclu-flow__mark {
+  transition: opacity 0.2s ease;
 }
 
-.slclu-status__title {
-  margin: 0;
-  color: var(--slclu-text);
-  font-size: 15px;
+.slclu-flow__step.is-faded,
+.slclu-flow__mark.is-faded {
+  opacity: 0.14;
+}
+
+.slclu-arrow path {
+  fill: none;
+  stroke: var(--slclu-lens);
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1;
+  animation: slclu-draw 0.45s ease-out var(--slclu-delay, 0s) forwards;
+  transition: stroke-width 0.2s ease;
+}
+
+.slclu-arrow polygon {
+  fill: var(--slclu-lens);
+  animation: slclu-fade 0.2s ease-out calc(var(--slclu-delay, 0s) + 0.35s) both;
+}
+
+.slclu-arrow--dashed path {
+  stroke-dasharray: 5 4;
+  stroke-dashoffset: 0;
+  animation: slclu-fade 0.35s ease-out var(--slclu-delay, 0s) both;
+}
+
+.slclu-flow__step.is-active .slclu-arrow path {
+  stroke-width: 3;
+}
+
+.slclu-flow__mark > * {
+  animation: slclu-fade 0.3s ease-out calc(var(--slclu-delay, 0s) + 0.15s) both;
+}
+
+.slclu-flow__label {
+  fill: var(--slclu-lens-ink);
+  font-family: RobotoMono, ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: var(--slclu-surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.slclu-badge circle {
+  fill: var(--slclu-lens);
+  stroke: var(--slclu-surface);
+  stroke-width: 2;
+}
+
+.slclu-badge text {
+  fill: var(--slclu-lens-on);
+  font-size: 10.5px;
   font-weight: 700;
 }
 
-.slclu-status__text {
-  margin: 4px 0 0;
-  color: var(--slclu-text);
-  font-size: 14.5px;
+.slclu-ghost {
+  animation: slclu-fade 0.35s ease-out var(--slclu-delay, 0s) both;
 }
+
+.slclu-ghost__box {
+  fill: var(--slclu-lens-tint);
+  stroke: var(--slclu-lens);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.slclu-ghost__chip {
+  fill: none;
+  stroke: var(--slclu-lens);
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+}
+
+.slclu-ghost__name,
+.slclu-ghost__on {
+  fill: var(--slclu-lens-ink);
+  font-family: RobotoMono, ui-monospace, monospace;
+  font-weight: 700;
+}
+
+.slclu-ghost__name {
+  font-size: 10px;
+}
+
+.slclu-ghost__on {
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+}
+
+.slclu-ghost__proc {
+  fill: var(--slclu-lens-ink);
+  font-size: 12px;
+  font-style: italic;
+  font-weight: 600;
+}
+
+/* ---- Legend and panel ---- */
 
 .slclu-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 18px;
-  padding: 6px 2px 0;
+  padding: 10px 2px 0;
   color: var(--slclu-muted);
   font-size: 12.5px;
 }
@@ -500,15 +634,174 @@ const SLIME_CLUSTER_MAP_CSS = `
 }
 
 .slclu-key--dynamo {
-  border: 1.5px solid var(--slclu-green);
+  border: 1.75px solid var(--slclu-green);
 }
 
 .slclu-key--kuberay {
-  border: 1.5px solid var(--slclu-slate);
+  border: 1.75px solid var(--slclu-violet);
 }
 
-.slclu-key--gpu {
-  background: linear-gradient(90deg, var(--slclu-amber) 50%, var(--slclu-green) 50%);
+.slclu-key--training {
+  background: var(--slclu-amber);
+}
+
+.slclu-key--inference {
+  background: var(--slclu-green);
+}
+
+.slclu-key--free {
+  border: 1.25px solid var(--slclu-faint);
+}
+
+.slclu-panel {
+  min-height: 120px;
+  padding: 12px 2px 4px;
+}
+
+.slclu-panel__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  color: var(--slclu-text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.slclu-panel__group {
+  color: var(--slclu-lens-ink);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.slclu-panel__text {
+  margin: 4px 0 0;
+  color: var(--slclu-text);
+  font-size: 14.5px;
+}
+
+.slclu-panel__more {
+  margin: 6px 0 0;
+  color: var(--slclu-muted);
+  font-size: 14px;
+}
+
+.slclu-panel__more code {
+  font-size: 0.92em;
+}
+
+.slclu-steps {
+  display: grid;
+  gap: 2px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slclu-steps li {
+  margin: 0;
+  padding: 0;
+}
+
+.slclu-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--slclu-text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.slclu-step:hover,
+.slclu-step.is-active {
+  background: var(--slclu-lens-tint);
+}
+
+.slclu-step[aria-pressed="true"] {
+  border-color: var(--slclu-lens);
+}
+
+.slclu-step:focus-visible {
+  outline: 2px solid var(--slclu-lens);
+  outline-offset: 1px;
+}
+
+.slclu-step__num {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--slclu-lens);
+  color: var(--slclu-lens-on);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.slclu-start {
+  margin: 10px 0 0;
+  padding: 6px 14px;
+  border: 1px solid var(--slclu-green);
+  border-radius: 999px;
+  background: var(--slclu-green-tint);
+  color: var(--slclu-green-ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.slclu-start:hover {
+  background: var(--slclu-green);
+  color: #000000;
+}
+
+.slclu-start:focus-visible {
+  outline: 2px solid var(--slclu-green);
+  outline-offset: 2px;
+}
+
+@keyframes slclu-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes slclu-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slclu-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -516,11 +809,33 @@ const SLIME_CLUSTER_MAP_CSS = `
   .slclu-frame,
   .slclu-box__bg,
   .slclu-object rect,
+  .slclu-you rect,
   .slclu-pod,
   .slclu-pod__box,
   .slclu-pod__halo,
-  .slclu-proc__lit {
+  .slclu-proc__lit,
+  .slclu-flow__step,
+  .slclu-flow__mark,
+  .slclu-step {
     transition: none;
+  }
+
+  .slclu-arrow path {
+    animation: none;
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+    transition: none;
+  }
+
+  .slclu-arrow--dashed path {
+    stroke-dasharray: 5 4;
+  }
+
+  .slclu-arrow polygon,
+  .slclu-flow__mark > *,
+  .slclu-ghost,
+  .slclu-tip {
+    animation: none;
   }
 }
 `;
