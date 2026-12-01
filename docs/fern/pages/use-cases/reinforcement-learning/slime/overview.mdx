@@ -33,7 +33,32 @@ Integrations with external RL frameworks are under development/testing and subje
 
 KubeRay runs Slime and its Megatron-LM trainer in a Ray cluster. The Dynamo operator independently manages the frontend and SGLang inference Pods through a DynamoGraphDeployment. Rollout requests go through the frontend; engine control calls go directly to each SGLang engine, and weight updates pass through the shared volume.
 
-![System overview of Slime training on KubeRay and Dynamo-managed SGLang inference, showing rollout requests, direct engine control, shared-volume weight updates, and separate training and inference GPUs](../../../../assets/img/slime-dynamo-kuberay-system-design.svg)
+<SlimeClusterMap />
+
+<llms-only>
+
+| Pod | Created by | Runs on | Processes |
+|---|---|---|---|
+| Dynamo operator, KubeRay operator | Helm, once per cluster | Any node, CPU only, not the control plane | The operators that create Pods for DynamoGraphDeployment and RayJob objects |
+| Frontend | Dynamo operator, from the DynamoGraphDeployment | Any node, CPU only | The Dynamo frontend, which routes the rollout requests |
+| `worker-0`, `worker-1` | Dynamo operator, from the DynamoGraphDeployment | A GPU node, one GPU each | An SGLang engine on the GPU and the Dynamo sidecar on CPU |
+| Ray head | KubeRay, from the RayJob | A GPU node, one GPU | The Slime driver and Ray on CPU, and the Megatron-LM trainer on the GPU |
+| Submitter | KubeRay, from the RayJob | Any node, CPU only | `ray job submit`, which submits the job and streams its log |
+
+| Path | From | To | What moves |
+|---|---|---|---|
+| Rollouts | Slime driver | Frontend, port 8000, then one engine | Each rollout request, with the prompt as token IDs. The frontend routes it round-robin, and the tokens and their log-probabilities stream back the same way. |
+| Engine control | Slime driver | Each engine's Service, port 30000 | `/server_info` at startup. At each weight sync: pause generation, `/update_weights_from_disk`, resume generation. The frontend isn't on this path. |
+| Weights | Megatron-LM trainer | `/data/weight-updates` on the shared volume, then each engine | A full Hugging Face checkpoint for each sync, such as `weight_v000002`. Each engine loads it from the volume, and Slime then deletes it. |
+| Job submission | Submitter | Ray head, port 8265 | Slime's training script, which Ray runs as the driver |
+
+The control plane, which holds the API server and the scheduler, stores the objects that you apply and assigns each Pod to a node. On AKS, EKS, and GKE, the cloud provider runs it, and it isn't one of your nodes. A Pod that requests no GPU can run on any node with room, including a GPU node, unless a taint keeps it off.
+
+When you apply the DynamoGraphDeployment, the Dynamo operator creates a Pod for each component, and the scheduler puts each worker on a node with a free GPU and the frontend on any node with room. When you apply the RayJob, the KubeRay operator creates a RayCluster from it, and then the head Pod. When Ray is ready, KubeRay starts the submitter, whose Pod submits Slime's training script to the head on port 8265. 60 seconds after the job ends, KubeRay deletes the RayCluster, and the DynamoGraphDeployment's Pods keep serving.
+
+A RayCluster is KubeRay's object for one Ray cluster: a head Pod plus optional groups of worker Pods, which Ray calls its nodes. This one has only the head Pod, because the trainer needs one GPU. The Ray job is Slime's training script, which runs on that Ray cluster. The Ray head and both SGLang workers mount the `slime-data` PersistentVolumeClaim at `/data`.
+
+</llms-only>
 
 ### From the RL Loop to Slime + Dynamo
 
@@ -55,28 +80,6 @@ Reinforcement learning (RL) trains a model by letting it answer questions and ad
 | Weight sync | NCCL broadcast from the trainer's GPU to the engines' GPUs | Files on a shared volume that each engine loads, in the tutorial |
 | After the job | Deleted with the Ray cluster | Keep serving until you delete the DynamoGraphDeployment |
 | Loop, grading, training | Slime and Megatron-LM | Unchanged |
-
-</llms-only>
-
-### Where Each Part Runs
-
-<SlimeClusterMap />
-
-<llms-only>
-
-| Pod | Created by | Runs on | Processes |
-|---|---|---|---|
-| Dynamo operator, KubeRay operator | Helm, once per cluster | Any node, CPU only, not the control plane | The operators that create Pods for DynamoGraphDeployment and RayJob objects |
-| Frontend | Dynamo operator, from the DynamoGraphDeployment | Any node, CPU only | The Dynamo frontend, which routes the rollout requests |
-| `worker-0`, `worker-1` | Dynamo operator, from the DynamoGraphDeployment | A GPU node, one GPU each | An SGLang engine on the GPU and the Dynamo sidecar on CPU |
-| Ray head | KubeRay, from the RayJob | A GPU node, one GPU | The Slime driver and Ray on CPU, and the Megatron-LM trainer on the GPU |
-| Submitter | KubeRay, from the RayJob | Any node, CPU only | `ray job submit`, which submits the job and streams its log |
-
-The control plane, which holds the API server and the scheduler, stores the objects that you apply and assigns each Pod to a node. On AKS, EKS, and GKE, the cloud provider runs it, and it isn't one of your nodes. A Pod that requests no GPU can run on any node with room, including a GPU node, unless a taint keeps it off.
-
-When you apply the DynamoGraphDeployment, the Dynamo operator creates a Pod for each component, and the scheduler puts each worker on a node with a free GPU and the frontend on any node with room. When you apply the RayJob, the KubeRay operator creates a RayCluster from it, and then the head Pod. When Ray is ready, KubeRay starts the submitter, whose Pod submits Slime's training script to the head on port 8265. 60 seconds after the job ends, KubeRay deletes the RayCluster.
-
-A RayCluster is KubeRay's object for one Ray cluster: a head Pod plus optional groups of worker Pods, which Ray calls its nodes. This one has only the head Pod, because the trainer needs one GPU. The Ray job is Slime's training script, which runs on that Ray cluster. The Ray head and both SGLang workers mount the `slime-data` PersistentVolumeClaim at `/data`.
 
 </llms-only>
 
