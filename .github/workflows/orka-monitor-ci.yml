@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Sandbox CI for the Orka RepositoryMonitor shepherd test. It exists only on
+# orka-monitor/base in Jont828/dynamo, where Dynamo's own workflows are removed,
+# so a sandbox pull request runs one fast check instead of Dynamo's full CI.
+# It also runs on pushes to the base, so Orka can tell checks a pull request
+# broke from checks that already fail on its base commit.
+name: orka-monitor-ci
+
+on:
+  pull_request:
+    branches: ["orka-monitor/**"]
+  push:
+    branches: ["orka-monitor/base"]
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: sandbox unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Test the head commit, as Dynamo's copy-pr-bot CI does.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: python -m pip install --quiet pytest pytest-asyncio pytest-benchmark pydantic pyyaml
+      - name: Run the deploy/utils unit tests
+        run: >-
+          python -m pytest -q -p no:cacheprovider deploy/utils/tests
+          --ignore=deploy/utils/tests/test_dynamo_deployment.py
