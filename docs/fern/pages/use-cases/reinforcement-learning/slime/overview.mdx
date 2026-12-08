@@ -52,7 +52,7 @@ KubeRay runs Slime and its Megatron-LM trainer in a Ray cluster. The Dynamo oper
 | Weights | Megatron-LM trainer | `/data/weight-updates` on the shared volume, then each engine | A full Hugging Face checkpoint for each sync, such as `weight_v000002`. Each engine loads it from the volume, and Slime then deletes it. |
 | Job submission | Submitter | Ray head, port 8265 | Slime's training script, which Ray runs as the driver |
 
-The control plane, which holds the API server and the scheduler, stores the objects that you apply and assigns each Pod to a node. On AKS, EKS, and GKE, the cloud provider runs it, and it isn't one of your nodes. A Pod that requests no GPU can run on any node with room, including a GPU node, unless a taint keeps it off.
+The control plane, which holds the API server and the scheduler, stores the objects that you apply and assigns each Pod to a node. On AKS, EKS, and GKE, the cloud provider runs it, and it isn't one of your nodes. A Pod that requests no GPU can run on any node with room, including a GPU node, unless a taint keeps it off. The Ray head and the two workers each request one GPU, so they can share one GPU node or spread across several.
 
 When you apply the DynamoGraphDeployment, the Dynamo operator creates a Pod for each component, and the scheduler puts each worker on a node with a free GPU and the frontend on any node with room. When you apply the RayJob, the KubeRay operator creates a RayCluster from it, and then the head Pod. When Ray is ready, KubeRay starts the submitter, whose Pod submits Slime's training script to the head on port 8265. 60 seconds after the job ends, KubeRay deletes the RayCluster, and the DynamoGraphDeployment's Pods keep serving.
 
