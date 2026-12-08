@@ -309,6 +309,7 @@ const SLIME_CLUSTER_MAP_CSS = `
 
 /* Everything that a selection can push into the background. */
 .slclu-you,
+.slclu-group,
 .slclu-box,
 .slclu-engines,
 .slclu-object,
@@ -389,11 +390,45 @@ const SLIME_CLUSTER_MAP_CSS = `
   transition: stroke 0.25s ease, stroke-width 0.25s ease, fill 0.25s ease;
 }
 
+/* The control plane is background: low contrast until a path uses it. */
 .slclu-box--control .slclu-box__bg {
   fill: var(--slclu-slate-tint);
   stroke: var(--slclu-slate);
-  stroke-opacity: 0.6;
+  stroke-opacity: 0.4;
   stroke-dasharray: 5 4;
+}
+
+.slclu-box--control .slclu-zone-label {
+  opacity: 0.8;
+}
+
+/* A CPU node is a thin dashed lane: all it says is that any node can run these Pods. */
+.slclu-box--lane .slclu-box__bg {
+  fill: none;
+  stroke: var(--slclu-slate);
+  stroke-opacity: 0.5;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+/* It sits in a gap that the lane leaves in its top border. */
+.slclu-lane__label {
+  fill: var(--slclu-muted);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+/* A GPU node is the solid, detailed box: its Pods, its GPUs, and who uses each GPU. */
+.slclu-box--gpu .slclu-box__bg {
+  fill: var(--slclu-surface);
+  stroke: var(--slclu-slate);
+  stroke-opacity: 0.75;
+  stroke-width: 1.5;
+}
+
+.slclu-gpu-label {
+  fill: var(--slclu-slate-ink);
 }
 
 .slclu-box--volume .slclu-box__bg {
@@ -405,19 +440,58 @@ const SLIME_CLUSTER_MAP_CSS = `
 
 .slclu-sub {
   fill: var(--slclu-surface);
+  fill-opacity: 0.7;
   stroke: var(--slclu-rule);
   stroke-width: 1;
 }
 
-.slclu-sub__text {
+.slclu-api {
   fill: var(--slclu-muted);
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 700;
 }
 
-.slclu-box__title {
-  fill: var(--slclu-text);
-  font-size: 13.5px;
+.slclu-cpnode rect {
+  fill: var(--slclu-surface);
+  stroke: var(--slclu-slate);
+  stroke-opacity: 0.7;
+  stroke-width: 1;
+}
+
+.slclu-cpnode line {
+  stroke: var(--slclu-slate);
+  stroke-opacity: 0.6;
+  stroke-width: 1;
+}
+
+.slclu-cpnote {
+  fill: var(--slclu-muted);
+  font-size: 10.5px;
+  font-style: italic;
+}
+
+/* The two sides, after the system-design diagram: KubeRay's and Dynamo's. */
+.slclu-group__bg {
+  fill: var(--slclu-own-tint);
+  fill-opacity: 0.55;
+  stroke: var(--slclu-own);
+  stroke-opacity: 0.55;
+  stroke-width: 1.25;
+}
+
+.slclu-group__name {
+  fill: var(--slclu-own-ink);
+  font-size: 11px;
   font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.slclu-group__role {
+  fill: var(--slclu-muted);
+  font-size: 11.5px;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: normal;
 }
 
 .slclu-frame.is-lit,
@@ -462,23 +536,82 @@ const SLIME_CLUSTER_MAP_CSS = `
   transition-delay: var(--slclu-travel);
 }
 
-.slclu-gpu {
+.slclu-bay rect {
   stroke-width: 1.25;
+  transition: stroke 0.2s ease, stroke-width 0.2s ease;
 }
 
-.slclu-gpu--training {
+.slclu-bay--training rect {
   fill: var(--slclu-amber);
   stroke: var(--slclu-amber);
 }
 
-.slclu-gpu--inference {
+.slclu-bay--inference rect {
   fill: var(--slclu-green);
   stroke: var(--slclu-green);
 }
 
-.slclu-gpu--free {
-  fill: var(--slclu-surface);
+.slclu-bay--free rect {
+  fill: var(--slclu-panel);
   stroke: var(--slclu-faint);
+  stroke-dasharray: 3 2;
+}
+
+.slclu-bay__index {
+  font-family: RobotoMono, ui-monospace, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.slclu-bay__job {
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.slclu-bay--training text,
+.slclu-bay--inference text {
+  fill: #000000;
+}
+
+.slclu-bay--free text {
+  fill: var(--slclu-muted);
+}
+
+.slclu-bay--free .slclu-bay__job {
+  font-weight: 400;
+  font-style: italic;
+}
+
+.slclu-bay.is-lit rect,
+.slclu-bay.is-pulse rect {
+  stroke: var(--slclu-lens-ink);
+  stroke-width: 2.5;
+}
+
+.slclu-bay.is-pulse rect {
+  transition-delay: var(--slclu-travel);
+}
+
+.slclu-bay__job--was {
+  animation: slclu-fade-out 0.3s ease-in var(--slclu-travel) both;
+}
+
+.slclu-bay__job--new {
+  animation: slclu-fade-in 0.4s ease-out var(--slclu-travel) both;
+}
+
+.slclu-conn {
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.slclu-conn--training {
+  stroke: var(--slclu-amber);
+}
+
+.slclu-conn--inference {
+  stroke: var(--slclu-green);
 }
 
 .slclu-file rect {
@@ -554,6 +687,18 @@ const SLIME_CLUSTER_MAP_CSS = `
   font-family: RobotoMono, ui-monospace, monospace;
   font-size: 10px;
   font-weight: 700;
+}
+
+.slclu-pod--compact .slclu-pod__name {
+  font-size: 9.5px;
+}
+
+.slclu-pod--compact .slclu-proc__name {
+  font-size: 11.5px;
+}
+
+.slclu-pod--compact .slclu-chip text {
+  font-size: 8.5px;
 }
 
 .slclu-proc__bg {
@@ -690,8 +835,9 @@ const SLIME_CLUSTER_MAP_CSS = `
 }
 
 .slclu-line--manage path {
-  stroke-width: 1.25;
-  stroke-dasharray: 3 3;
+  stroke-width: 1.5;
+  stroke-dasharray: 1.5 3;
+  stroke-linecap: round;
 }
 
 .slclu-line--manage {
@@ -849,41 +995,19 @@ const SLIME_CLUSTER_MAP_CSS = `
   animation: slclu-fade-in 0.35s ease-out both;
 }
 
+/* The free GPUs that a bigger run's Ray worker Pods would use, outlined so they stay visible. */
 .slclu-ghost__box {
-  fill: var(--slclu-lens-tint);
+  fill: none;
   stroke: var(--slclu-lens);
   stroke-width: 1.5;
   stroke-dasharray: 5 4;
 }
 
-.slclu-ghost__chip {
-  fill: none;
-  stroke: var(--slclu-lens);
-  stroke-width: 1;
-  stroke-dasharray: 3 2;
-}
-
-.slclu-ghost__name,
-.slclu-ghost__on {
+.slclu-ghost__name {
   fill: var(--slclu-lens-ink);
   font-family: RobotoMono, ui-monospace, monospace;
-  font-weight: 700;
-}
-
-.slclu-ghost__name {
-  font-size: 10px;
-}
-
-.slclu-ghost__on {
   font-size: 9.5px;
-  letter-spacing: 0.04em;
-}
-
-.slclu-ghost__note {
-  fill: var(--slclu-lens-ink);
-  font-size: 11px;
-  font-style: italic;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* ---- Legend and panel ---- */
@@ -959,6 +1083,11 @@ const SLIME_CLUSTER_MAP_CSS = `
 
 .slclu-key-line--dashed path {
   stroke-dasharray: 4 3;
+}
+
+.slclu-key-line--dotted path {
+  stroke-dasharray: 1.5 2.5;
+  stroke-linecap: round;
 }
 
 .slclu-panel {
@@ -1172,6 +1301,16 @@ const SLIME_CLUSTER_MAP_CSS = `
   }
 }
 
+@keyframes slclu-fade-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes slclu-dying {
   to {
     opacity: 0.22;
@@ -1216,7 +1355,9 @@ const SLIME_CLUSTER_MAP_CSS = `
   .slclu-file rect,
   .slclu-you,
   .slclu-you rect,
+  .slclu-group,
   .slclu-box,
+  .slclu-bay rect,
   .slclu-engines,
   .slclu-object,
   .slclu-file,
@@ -1254,8 +1395,13 @@ const SLIME_CLUSTER_MAP_CSS = `
   .slclu-file.is-born,
   .slclu-box.is-born,
   .slclu-pod.is-dying,
-  .slclu-object.is-dying {
+  .slclu-object.is-dying,
+  .slclu-bay__job--new {
     animation: none;
+  }
+
+  .slclu-bay__job--was {
+    display: none;
   }
 
   .slclu-packet {

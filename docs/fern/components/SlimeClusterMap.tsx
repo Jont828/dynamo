@@ -6,12 +6,17 @@
  * part, where it runs on a Kubernetes cluster, how rollouts, engine control,
  * and weights move between the parts, and what the overlapping terms mean.
  *
- * It merges the static system-design diagram from the Slime docs review into
- * the cluster map. The rows are the places things run: the control plane, a
- * CPU node, a GPU node, and the shared volume. The columns are the owners:
- * KubeRay and Slime on the left, Dynamo on the right. Every Pod, process, and
- * object is colored by its owner, and the data and control paths are drawn
- * with labels, so the overview needs no clicks.
+ * Its shape follows the system-design diagram from the Slime docs review:
+ * KubeRay's side on the left, where Slime trains, and Dynamo's side on the
+ * right, where the engines serve rollouts, with the shared volume below and
+ * the paths between them drawn and labeled. Each side holds its Pods by the
+ * kind of node they need. Pods that need no GPU sit in a small CPU node,
+ * because any node with room can run them. Pods that need a GPU sit in a GPU
+ * node, which shows its GPUs and which process uses each one, so the weights
+ * visibly leave the trainer's GPU for the volume and land in each engine's
+ * GPU. The control plane stays in the background with its own nodes and the
+ * API server. Every Pod, process, and object takes its owner's color, so the
+ * overview needs no clicks.
  *
  * The buttons above the diagram select a term (Pod, RayJob, and so on) or a
  * flow (Rollouts, Weight sync). A selection keeps what it covers in focus and
@@ -25,7 +30,7 @@
  *
  * Its Pods follow the Slime tutorial pages: one frontend and two SGLang
  * worker Pods from the DGD, and a head-only Ray cluster plus the submitter
- * from the RayJob. Keep them in step with the tutorial.
+ * from the RayJob, on three GPUs. Keep them in step with the tutorial.
  *
  * WHY "use client": it keeps the selection, the playback position, and the
  * tooltip position, and runs the playback timer. Only effects and event
@@ -72,6 +77,8 @@ type Proc = {
   role?: "training" | "inference";
   /** What the process does, right-aligned in the row. */
   note?: string;
+  /** The GPU bay that a GPU process uses. */
+  bay?: string;
 };
 
 type Pod = {
@@ -84,73 +91,81 @@ type Pod = {
   name: string;
   /** Shown as the box's native tooltip. */
   detail: string;
+  /** A one-row Pod in a CPU node. */
+  compact?: boolean;
   procs: readonly Proc[];
 };
 
-/**
- * Row 1 is the CPU node and row 2 the GPU node. KubeRay's Pods sit on the
- * left and Dynamo's on the right, so the frontend is above the engines it
- * routes to, and each operator is above the Pods it manages.
- */
+/** Where a Pod's process rows sit. CPU nodes use the compact rows. */
+const ROWS = {
+  normal: { start: 24, rowH: 20, chipX: 10, chipW: 32, chipH: 16, nameX: 49 },
+  compact: { start: 19, rowH: 17, chipX: 8, chipW: 28, chipH: 13, nameX: 42 },
+} as const;
+
 const PODS: readonly Pod[] = [
   {
     id: "submitter",
-    x: 38,
-    y: 208,
+    x: 44,
+    y: 178,
     w: 138,
-    h: 46,
+    h: 38,
     owner: "kuberay",
     name: "submitter",
+    compact: true,
     detail:
-      "A Kubernetes Job that KubeRay starts once Ray is ready. Runs ray job submit and streams the driver log. Requests no GPU.",
+      "A Kubernetes Job that KubeRay starts once Ray is ready. Runs ray job submit and streams the driver log. Requests no GPU, so it can run on any node.",
     procs: [{ id: "proc-submit", name: "ray job submit", on: "CPU", owner: "kuberay" }],
   },
   {
     id: "op-kuberay",
-    x: 210,
-    y: 208,
+    x: 190,
+    y: 178,
     w: 138,
-    h: 46,
+    h: 38,
     owner: "kuberay",
     name: "kuberay-operator",
+    compact: true,
     detail:
       "Installed once per cluster by the kuberay-operator Helm chart. Watches RayJobs and RayClusters. Requests no GPU, so it can run on any node.",
     procs: [{ id: "proc-op-kuberay", name: "operator", on: "CPU", owner: "kuberay" }],
   },
   {
     id: "frontend",
-    x: 470,
-    y: 208,
-    w: 180,
-    h: 46,
+    x: 498,
+    y: 178,
+    w: 160,
+    h: 38,
     owner: "dynamo",
     name: "frontend",
+    compact: true,
     detail: "dynamo-frontend image. Serves rollout requests on port 8000. Requests no GPU, so it can run on any node.",
     procs: [{ id: "proc-frontend", name: "Dynamo frontend", on: "CPU", owner: "dynamo" }],
   },
   {
     id: "op-dynamo",
-    x: 684,
-    y: 208,
-    w: 138,
-    h: 46,
+    x: 668,
+    y: 178,
+    w: 148,
+    h: 38,
     owner: "dynamo",
     name: "dynamo-operator",
+    compact: true,
     detail:
       "Installed once per cluster by the dynamo-platform Helm chart. Watches DynamoGraphDeployments. Requests no GPU, so it can run on any node.",
     procs: [{ id: "proc-op-dynamo", name: "operator", on: "CPU", owner: "dynamo" }],
   },
   {
     id: "head",
-    x: 38,
-    y: 336,
-    w: 310,
+    x: 46,
+    y: 266,
+    w: 280,
     h: 102,
     owner: "kuberay",
     name: "Ray head",
     detail: "Slime image. Requests 1 GPU, 16 CPUs, and 200 GiB of memory, and mounts /data.",
     procs: [
       { id: "proc-slime", name: "Slime driver", on: "CPU", owner: "slime", note: "drives the GRPO loop" },
+      { id: "proc-ray", name: "Ray runtime", on: "CPU", owner: "kuberay", note: "dashboard, Jobs API" },
       {
         id: "proc-megatron",
         name: "Megatron-LM",
@@ -158,56 +173,57 @@ const PODS: readonly Pod[] = [
         owner: "slime",
         role: "training",
         note: "trains the policy",
+        bay: "bay-l0",
       },
-      { id: "proc-ray", name: "Ray runtime", on: "CPU", owner: "kuberay", note: "dashboard, Jobs API" },
     ],
   },
   {
     id: "w0",
-    x: 478,
-    y: 336,
-    w: 160,
-    h: 76,
+    x: 500,
+    y: 274,
+    w: 152,
+    h: 78,
     owner: "dynamo",
     name: "worker-0",
     detail: "sglang-runtime image. Requests 1 GPU, serves the SGLang API on port 30000, and mounts /data.",
     procs: [
-      { id: "proc-sglang0", name: "SGLang engine", on: "GPU", owner: "dynamo", role: "inference" },
       { id: "proc-sidecar0", name: "Dynamo sidecar", on: "CPU", owner: "dynamo" },
+      { id: "proc-sglang0", name: "SGLang engine", on: "GPU", owner: "dynamo", role: "inference", bay: "bay-r0" },
     ],
   },
   {
     id: "w1",
     x: 662,
-    y: 336,
-    w: 160,
-    h: 76,
+    y: 274,
+    w: 152,
+    h: 78,
     owner: "dynamo",
     name: "worker-1",
     detail: "sglang-runtime image. Requests 1 GPU, serves the SGLang API on port 30000, and mounts /data.",
     procs: [
-      { id: "proc-sglang1", name: "SGLang engine", on: "GPU", owner: "dynamo", role: "inference" },
       { id: "proc-sidecar1", name: "Dynamo sidecar", on: "CPU", owner: "dynamo" },
+      { id: "proc-sglang1", name: "SGLang engine", on: "GPU", owner: "dynamo", role: "inference", bay: "bay-r2" },
     ],
   },
 ];
 
 const POD_IDS = PODS.map((pod) => pod.id);
+const CPU_POD_IDS = PODS.filter((pod) => pod.compact).map((pod) => pod.id);
 
 /** The objects in the API server that the terms refer to, each above the operator that watches it. */
 const OBJECTS: ReadonlyArray<{ id: string; text: string; cx: number; owner: Owner; title: string }> = [
-  { id: "obj-rayjob", text: "RayJob", cx: 254, owner: "kuberay", title: "The RayJob, from Train." },
+  { id: "obj-rayjob", text: "RayJob", cx: 226, owner: "kuberay", title: "The RayJob, from Train." },
   {
     id: "obj-raycluster",
     text: "RayCluster",
-    cx: 326,
+    cx: 296,
     owner: "kuberay",
     title: "The RayCluster that KubeRay creates from the RayJob.",
   },
   {
     id: "obj-pvc",
     text: "PVC",
-    cx: 519,
+    cx: 424,
     owner: "kubernetes",
     title: "The slime-data PersistentVolumeClaim, from Installation.",
   },
@@ -228,8 +244,83 @@ const FILES: ReadonlyArray<{ id: string; text: string }> = [
   { id: "file-ckpt", text: "weight_v000002/" },
 ];
 
-/** GPU slots on the GPU node: the trainer's, the two engines', and the free ones. */
-const GPU_SLOTS = ["training", "inference", "inference", "free", "free", "free", "free", "free"] as const;
+type Box = { x: number; y: number; w: number; h: number };
+
+/** The two sides, each with a CPU node for its Pods without GPUs and a GPU node for the rest. */
+const SIDES: ReadonlyArray<{
+  id: "l" | "r";
+  owner: Owner;
+  name: string;
+  role: string;
+  group: Box;
+  lane: Box;
+  gpu: Box;
+}> = [
+  {
+    id: "l",
+    owner: "kuberay",
+    name: "KUBERAY",
+    role: "runs the training job",
+    group: { x: 24, y: 142, w: 324, h: 320 },
+    lane: { x: 34, y: 170, w: 304, h: 52 },
+    gpu: { x: 34, y: 236, w: 304, h: 204 },
+  },
+  {
+    id: "r",
+    owner: "dynamo",
+    name: "DYNAMO",
+    role: "serves the rollouts",
+    group: { x: 478, y: 142, w: 358, h: 320 },
+    lane: { x: 488, y: 170, w: 338, h: 52 },
+    gpu: { x: 488, y: 236, w: 338, h: 204 },
+  },
+];
+
+/** The width of the CPU NODE label, which sits in a gap in its node's top border. */
+const LANE_LABEL_W = 56;
+
+const BAY_Y = 386;
+const BAY_H = 40;
+
+/** Each GPU node's four GPUs. The tutorial uses three: one for the trainer and one for each engine. */
+const BAYS: ReadonlyArray<{
+  id: string;
+  side: "l" | "r";
+  index: number;
+  x: number;
+  w: number;
+  role: "training" | "inference" | "free";
+  label: string;
+}> = [
+  ...[0, 1, 2, 3].map((index) => ({
+    id: `bay-l${index}`,
+    side: "l" as const,
+    index,
+    x: 46 + index * 72,
+    w: 64,
+    role: index === 0 ? ("training" as const) : ("free" as const),
+    label: index === 0 ? "trainer" : "free",
+  })),
+  ...[0, 1, 2, 3].map((index) => ({
+    id: `bay-r${index}`,
+    side: "r" as const,
+    index,
+    x: 500 + index * 80.5,
+    w: 72.5,
+    role: index === 0 || index === 2 ? ("inference" as const) : ("free" as const),
+    label: index === 0 ? "engine 0" : index === 2 ? "engine 1" : "free",
+  })),
+];
+
+/** The lines from each GPU process down to its GPU. */
+const CONNECTORS = PODS.flatMap((pod) =>
+  pod.procs
+    .filter((proc) => proc.bay)
+    .map((proc) => {
+      const rows = pod.compact ? ROWS.compact : ROWS.normal;
+      return { id: proc.bay ?? "", role: proc.role, x: pod.x + rows.chipX + rows.chipW / 2, y: pod.y + pod.h };
+    }),
+);
 
 type ArrowId =
   | "entry"
@@ -237,16 +328,12 @@ type ArrowId =
   | "createDgd"
   | "watchRayJob"
   | "createRayCluster"
-  | "schedCpuNode"
-  | "schedGpuNode"
-  | "schedHead"
+  | "schedCpuL"
+  | "schedCpuR"
+  | "schedGpuL"
+  | "schedGpuR"
   | "schedFrontend"
-  | "schedW0"
-  | "schedW1"
-  | "schedOpK"
-  | "schedOpD"
   | "anyNode"
-  | "rayWorker"
   | "submit"
   | "rollouts"
   | "route0"
@@ -258,50 +345,43 @@ type ArrowId =
   | "mountHead"
   | "mountW0"
   | "mountW1"
-  | "mgSubmitter"
   | "mgHead"
-  | "mgFrontend"
   | "mgWorkers";
 
 type ArrowSpec = { points: readonly Pt[]; both?: boolean; dashed?: boolean };
 
 /**
- * Every arrow, as a polyline. The scheduler's arrows drop through the gap
- * between the submitter and the KubeRay operator, and run along the channel
- * between the two nodes. Rollouts and engine control leave the Slime driver's
- * row and cross the gutter between the two owners' columns.
+ * Every arrow, as a polyline. The control plane's arrows drop through the
+ * gutter between the two sides: x = 370 reaches KubeRay's side and x = 456
+ * Dynamo's. Rollouts and engine control leave the Slime driver's row and
+ * cross the same gutter. Weights leave the trainer's GPU and enter each
+ * engine's GPU, and the mounts pass between the GPUs.
  */
 const ARROWS: Record<ArrowId, ArrowSpec> = {
-  entry: { points: [[519, 30], [519, 96]] },
-  watchRayJob: { points: [[254, 144], [254, 208]] },
-  createRayCluster: { points: [[326, 208], [326, 144]] },
-  watchDgd: { points: [[720, 144], [720, 208]] },
-  createDgd: { points: [[790, 208], [790, 144]] },
-  schedCpuNode: { points: [[193, 144], [193, 182]] },
-  schedGpuNode: { points: [[193, 144], [193, 300]] },
-  schedHead: { points: [[193, 144], [193, 336]] },
-  schedFrontend: { points: [[140, 144], [140, 166], [560, 166], [560, 208]] },
-  schedW0: { points: [[193, 144], [193, 284], [530, 284], [530, 336]] },
-  schedW1: { points: [[193, 144], [193, 284], [700, 284], [700, 336]] },
-  schedOpK: { points: [[176, 144], [176, 166], [224, 166], [224, 208]] },
-  schedOpD: { points: [[176, 144], [176, 166], [810, 166], [810, 208]] },
-  anyNode: { points: [[490, 254], [490, 318], [412, 318], [412, 350]], dashed: true },
-  rayWorker: { points: [[338, 336], [338, 326], [412, 326], [412, 350]], dashed: true },
-  submit: { points: [[140, 254], [140, 336]] },
-  rollouts: { points: [[348, 360], [409, 360], [409, 231], [470, 231]], both: true },
-  route0: { points: [[560, 254], [560, 336]] },
-  route1: { points: [[560, 254], [560, 292], [720, 292], [720, 336]] },
-  control: { points: [[348, 372], [470, 372]], dashed: true },
-  write: { points: [[330, 438], [330, 482]] },
-  load0: { points: [[558, 482], [558, 412]] },
-  load1: { points: [[742, 482], [742, 412]] },
-  mountHead: { points: [[120, 438], [120, 482]] },
-  mountW0: { points: [[610, 412], [610, 482]] },
-  mountW1: { points: [[794, 412], [794, 482]] },
-  mgSubmitter: { points: [[210, 231], [176, 231]], dashed: true },
-  mgHead: { points: [[300, 254], [300, 336]], dashed: true },
-  mgFrontend: { points: [[684, 231], [650, 231]], dashed: true },
-  mgWorkers: { points: [[800, 254], [800, 328]], dashed: true },
+  entry: { points: [[424, 30], [424, 74]] },
+  watchRayJob: { points: [[226, 110], [226, 178]] },
+  createRayCluster: { points: [[296, 178], [296, 110]] },
+  watchDgd: { points: [[720, 110], [720, 178]] },
+  createDgd: { points: [[790, 178], [790, 110]] },
+  schedCpuL: { points: [[370, 118], [370, 197], [338, 197]] },
+  schedCpuR: { points: [[456, 118], [456, 197], [488, 197]] },
+  schedGpuL: { points: [[370, 118], [370, 250], [338, 250]] },
+  schedGpuR: { points: [[456, 118], [456, 250], [488, 250]] },
+  schedFrontend: { points: [[456, 118], [456, 197], [498, 197]] },
+  anyNode: { points: [[620, 216], [620, 252]], dashed: true },
+  submit: { points: [[140, 216], [140, 266]] },
+  rollouts: { points: [[326, 296], [370, 296], [370, 197], [498, 197]], both: true },
+  route0: { points: [[576, 216], [576, 274]] },
+  route1: { points: [[576, 216], [576, 228], [738, 228], [738, 274]] },
+  control: { points: [[326, 304], [494, 304]], dashed: true },
+  write: { points: [[78, 426], [78, 486]] },
+  load0: { points: [[536.25, 486], [536.25, 426]] },
+  load1: { points: [[697.25, 486], [697.25, 426]] },
+  mountHead: { points: [[114, 368], [114, 486]] },
+  mountW0: { points: [[576, 352], [576, 486]] },
+  mountW1: { points: [[738, 352], [738, 486]] },
+  mgHead: { points: [[250, 216], [250, 266]], dashed: true },
+  mgWorkers: { points: [[790, 216], [790, 268]], dashed: true },
 };
 
 const HEAD_LENGTH = 9;
@@ -344,6 +424,27 @@ function linePath(points: readonly Pt[], radius = 7): string {
   return `${d} L${at(points[points.length - 1])}`;
 }
 
+/**
+ * A rounded rectangle's outline whose top edge starts at `gapEnd`, leaving a
+ * gap after the top-left corner for a label that sits on the border. A text
+ * halo would leave the border showing through the spaces between words.
+ */
+function gappedRect(box: Box, radius: number, gapEnd: number): string {
+  const { x, y, w, h } = box;
+  const r = radius;
+  return [
+    `M${gapEnd} ${y}`,
+    `H${x + w - r}`,
+    `A${r} ${r} 0 0 1 ${x + w} ${y + r}`,
+    `V${y + h - r}`,
+    `A${r} ${r} 0 0 1 ${x + w - r} ${y + h}`,
+    `H${x + r}`,
+    `A${r} ${r} 0 0 1 ${x} ${y + h - r}`,
+    `V${y + r}`,
+    `A${r} ${r} 0 0 1 ${x + r} ${y}`,
+  ].join(" ");
+}
+
 /** The arrow's line, stopped short of each arrowhead, the arrowheads, and the full path for packets. */
 function drawArrow(spec: ArrowSpec): { d: string; heads: string[]; motion: string } {
   const points: Pt[] = [...spec.points];
@@ -361,18 +462,31 @@ const DRAWN = Object.fromEntries(
   (Object.keys(ARROWS) as ArrowId[]).map((id) => [id, drawArrow(ARROWS[id])]),
 ) as Record<ArrowId, { d: string; heads: string[]; motion: string }>;
 
+/** The arrows that start in or end at the control plane. A path that uses one keeps the control plane in focus. */
+const CONTROL_ARROWS = new Set<ArrowId>([
+  "entry",
+  "watchDgd",
+  "createDgd",
+  "watchRayJob",
+  "createRayCluster",
+  "schedCpuL",
+  "schedCpuR",
+  "schedGpuL",
+  "schedGpuR",
+  "schedFrontend",
+]);
+
 type Tone = "green" | "amber" | "violet" | "gray";
 
 /**
  * The paths that the overview always shows, after the system-design diagram:
- * solid for data, dashed for control. Each takes the color of the side that
- * acts: Dynamo serves and loads, Slime writes and controls, KubeRay submits.
+ * solid for data, dashed for control, dotted for an operator managing its
+ * Pods. Each takes the color of the side that acts: Dynamo serves and loads,
+ * Slime writes and controls, KubeRay submits.
  */
 const FLOW_LINES: ReadonlyArray<{ id: ArrowId; tone: Tone; kind: "data" | "control" | "manage" }> = [
   { id: "entry", tone: "gray", kind: "control" },
-  { id: "mgSubmitter", tone: "violet", kind: "manage" },
   { id: "mgHead", tone: "violet", kind: "manage" },
-  { id: "mgFrontend", tone: "green", kind: "manage" },
   { id: "mgWorkers", tone: "green", kind: "manage" },
   { id: "submit", tone: "violet", kind: "data" },
   { id: "rollouts", tone: "green", kind: "data" },
@@ -387,24 +501,17 @@ const FLOW_LINES: ReadonlyArray<{ id: ArrowId; tone: Tone; kind: "data" | "contr
 type Label = { text: string; x: number; y: number; anchor?: "start" | "middle" | "end" };
 
 const FLOW_LABELS: ReadonlyArray<Label & { tone: Tone }> = [
-  { text: "submit :8265", x: 132, y: 290, anchor: "end", tone: "violet" },
-  { text: "manages", x: 308, y: 290, tone: "violet" },
-  { text: "rollouts :8000", x: 417, y: 290, tone: "green" },
-  { text: "manages", x: 792, y: 290, anchor: "end", tone: "green" },
-  { text: "control :30000", x: 356, y: 390, tone: "amber" },
-  { text: "write weights", x: 322, y: 472, anchor: "end", tone: "amber" },
-  { text: "load weights", x: 650, y: 472, anchor: "middle", tone: "green" },
+  { text: "submit :8265", x: 148, y: 232, tone: "violet" },
+  { text: "rollouts :8000", x: 378, y: 250, tone: "green" },
+  { text: "control :30000", x: 356, y: 322, tone: "amber" },
+  { text: "write weights", x: 88, y: 478, tone: "amber" },
+  { text: "load weights", x: 616.75, y: 478, anchor: "middle", tone: "green" },
 ];
 
-type GhostId = "frontend" | "rayworker";
-
-/** Dashed Pods that show where a Pod could also go. They aren't in the tutorial. */
-const GHOSTS: Record<GhostId, { name: string; on: "CPU" | "GPU"; note: string }> = {
-  frontend: { name: "frontend Pod", on: "CPU", note: "can run here" },
-  rayworker: { name: "Ray worker Pod", on: "GPU", note: "bigger runs" },
-};
-
-const GHOST_BOX = { x: 352, y: 350, w: 114, h: 46 };
+/** Where a bigger run's Ray worker Pods would go: around the free GPUs. It isn't in the tutorial. */
+const RAY_WORKER_GHOST = { x: 112, y: 377, w: 220, h: 55 };
+/** The width of the ghost's label, which sits in a gap in its top border. */
+const GHOST_LABEL_W = 183;
 
 type Packet = { arrow: ArrowId; label?: string; reverse?: boolean };
 
@@ -426,7 +533,8 @@ type Step = {
   /** More copies of the number, for a step whose arrows are apart. */
   also?: readonly Pt[];
   label?: Label;
-  ghost?: GhostId;
+  /** Outline the free GPUs that a bigger run's Ray worker Pods would use. */
+  ghost?: boolean;
 };
 
 type Selection = {
@@ -446,9 +554,8 @@ type Selection = {
   steps?: readonly Step[];
 };
 
-const ENTRY_BADGE: Pt = [519, 54];
-const entryLabel = (text: string): Label => ({ text, x: 531, y: 58 });
-const NODES_AND_CONTROL = ["control", "node-cpu", "node-gpu"];
+const ENTRY_BADGE: Pt = [424, 52];
+const entryLabel = (text: string): Label => ({ text, x: 436, y: 56 });
 
 const SELECTIONS: readonly Selection[] = [
   {
@@ -466,7 +573,7 @@ const SELECTIONS: readonly Selection[] = [
         packets: [{ arrow: "entry", label: "objects" }],
         lights: ["control"],
         badge: ENTRY_BADGE,
-        label: entryLabel("kubectl · helm"),
+        label: entryLabel("the only way in"),
       },
     ],
   },
@@ -475,7 +582,7 @@ const SELECTIONS: readonly Selection[] = [
     group: "kubernetes",
     lens: "blue",
     label: "Control plane",
-    tip: "The part of Kubernetes that stores every object and decides where each Pod runs: the API server, the scheduler, and the built-in controllers. The tutorial's Pods don't run on it.",
+    tip: "The part of Kubernetes that stores every object and decides where each Pod runs: the API server, the scheduler, and the built-in controllers. It runs on its own nodes, apart from the tutorial's Pods.",
     more: (
       <>
         On AKS, EKS, and GKE, the cloud provider runs the control plane, so <code>kubectl get nodes</code> doesn&apos;t
@@ -490,24 +597,31 @@ const SELECTIONS: readonly Selection[] = [
         arrows: ["entry"],
         packets: [{ arrow: "entry", label: "objects" }],
         badge: ENTRY_BADGE,
-        label: entryLabel("kubectl · helm"),
+        label: entryLabel("sends objects"),
       },
       {
-        text: "For each new Pod, the scheduler picks a node with room for the CPU, memory, and GPUs that the Pod requests.",
-        arrows: ["schedCpuNode", "schedGpuNode"],
+        text: "For each new Pod, the scheduler, which is part of the control plane, picks a node with room for the CPU, memory, and GPUs that the Pod requests.",
+        arrows: ["schedCpuL", "schedCpuR", "schedGpuL", "schedGpuR"],
         packets: [
-          { arrow: "schedCpuNode", label: "Pod" },
-          { arrow: "schedGpuNode", label: "Pod" },
+          { arrow: "schedCpuL", label: "Pod" },
+          { arrow: "schedCpuR", label: "Pod" },
+          { arrow: "schedGpuL", label: "Pod" },
+          { arrow: "schedGpuR", label: "Pod" },
         ],
-        lights: ["node-cpu", "node-gpu"],
-        badge: [193, 166],
-        label: { text: "assigns each Pod a node", x: 205, y: 170 },
+        lights: ["lane-l", "lane-r", "gpu-l", "gpu-r"],
+        badge: [370, 160],
+        also: [[456, 160]],
+        label: { text: "schedules", x: 413, y: 136, anchor: "middle" },
       },
       {
         text: "The kubelet, an agent on every node, starts the containers of each Pod assigned to its node.",
         lights: POD_IDS,
-        badge: [112, 196],
-        also: [[112, 314]],
+        badge: [34, 222],
+        also: [
+          [488, 222],
+          [34, 440],
+          [488, 440],
+        ],
       },
     ],
   },
@@ -517,31 +631,43 @@ const SELECTIONS: readonly Selection[] = [
     lens: "blue",
     label: "Node",
     tip: "One machine in the cluster, usually a VM. A GPU node has GPUs; a CPU node has none.",
-    lit: ["node-cpu", "node-gpu"],
+    lit: ["lane-l", "lane-r", "gpu-l", "gpu-r"],
     dim: false,
     steps: [
       {
-        text: "The scheduler puts each Pod that requests a GPU, here the Ray head and both workers, on a node with a free GPU.",
-        arrows: ["schedGpuNode"],
-        packets: [{ arrow: "schedGpuNode", label: "GPU Pods" }],
-        lights: ["head", "w0", "w1"],
-        badge: [193, 290],
-        label: { text: "Pods that need a GPU", x: 205, y: 294 },
+        text: "The scheduler puts each Pod that requests a GPU, here the Ray head and both workers, on a node with a free GPU. Each Pod gets its GPU to itself, and the three can share one GPU node or spread across several.",
+        arrows: ["schedGpuL", "schedGpuR"],
+        packets: [
+          { arrow: "schedGpuL", label: "head" },
+          { arrow: "schedGpuR", label: "workers" },
+        ],
+        lights: ["head", "w0", "w1", "bay-l0", "bay-r0", "bay-r2"],
+        badge: [370, 232],
+        also: [[456, 232]],
+        label: { text: "need a GPU", x: 413, y: 214, anchor: "middle" },
       },
       {
-        text: "Pods that request no GPU, such as the frontend and the operators, fit on any node with enough CPU and memory.",
-        arrows: ["schedCpuNode"],
-        packets: [{ arrow: "schedCpuNode", label: "CPU Pods" }],
-        lights: ["submitter", "op-kuberay", "frontend", "op-dynamo"],
-        badge: [193, 166],
-        label: { text: "Pods without GPUs", x: 205, y: 170 },
+        text: "Pods that request no GPU, such as the frontend, the operators, and the submitter, fit on any node with enough CPU and memory, such as a CPU node.",
+        arrows: ["schedCpuL", "schedCpuR"],
+        packets: [
+          { arrow: "schedCpuL", label: "no GPU" },
+          { arrow: "schedCpuR", label: "no GPU" },
+        ],
+        lights: CPU_POD_IDS,
+        badge: [370, 160],
+        also: [[456, 160]],
+        label: { text: "no GPU", x: 413, y: 136, anchor: "middle" },
       },
       {
         text: "That includes a GPU node, unless the GPU nodes have a taint that these Pods don't tolerate. Clusters often taint their GPU nodes, or add a small CPU node pool, to keep the GPUs free for the Pods that need them.",
         arrows: ["anyNode"],
-        badge: [490, 290],
-        label: { text: "or on a GPU node", x: 502, y: 294 },
-        ghost: "frontend",
+        badge: [620, 232],
+        label: { text: "or on a GPU node", x: 630, y: 256 },
+      },
+      {
+        text: "The control plane runs on its own nodes, apart from the tutorial's Pods. On AKS, EKS, and GKE, the cloud provider runs them.",
+        lights: ["control"],
+        badge: [172, 100],
       },
     ],
   },
@@ -551,7 +677,7 @@ const SELECTIONS: readonly Selection[] = [
     lens: "blue",
     label: "Pod",
     tip: "The smallest thing that Kubernetes runs: one or more containers that share a node and a network address. Each named box here is a Pod.",
-    more: "Each row inside a Pod is a process, marked CPU or GPU. A Pod that requests a GPU gets that GPU to itself.",
+    more: "Each row inside a Pod is a process, marked CPU or GPU. A Pod that requests a GPU gets that GPU to itself: the line under its GPU process leads to it.",
     lit: POD_IDS,
     dim: false,
   },
@@ -562,7 +688,7 @@ const SELECTIONS: readonly Selection[] = [
     label: "Operator",
     tip: "A program, running in an ordinary Pod, that watches for one kind of object and creates what the object describes. The Dynamo operator handles DGDs, and KubeRay handles RayJobs and RayClusters.",
     lit: ["op-dynamo", "op-kuberay"],
-    keep: ["control", "node-cpu", "obj-dgd", "obj-rayjob", "obj-raycluster"],
+    keep: ["obj-dgd", "obj-rayjob", "obj-raycluster"],
     dim: true,
     steps: [
       {
@@ -574,24 +700,29 @@ const SELECTIONS: readonly Selection[] = [
       },
       {
         text: "The scheduler places the operator Pods on any node with room, like other Pods. They don't run on the control plane: an operator is cluster-wide because it watches every namespace, not because of where it runs.",
-        arrows: ["schedOpK", "schedOpD"],
+        arrows: ["schedCpuL", "schedCpuR"],
+        packets: [
+          { arrow: "schedCpuL", label: "operator" },
+          { arrow: "schedCpuR", label: "operator" },
+        ],
         creates: ["op-kuberay", "op-dynamo"],
-        badge: [470, 166],
-        label: { text: "places the operator Pods", x: 482, y: 161 },
+        badge: [370, 160],
+        also: [[456, 160]],
+        label: { text: "any node", x: 413, y: 136, anchor: "middle" },
       },
       {
         text: "Each operator watches the API server for its kinds of object.",
         arrows: ["watchRayJob", "watchDgd"],
-        badge: [254, 190],
-        also: [[720, 190]],
-        label: { text: "watch", x: 266, y: 194 },
+        badge: [226, 126],
+        also: [[720, 126]],
+        label: { text: "watch", x: 238, y: 130 },
       },
       {
         text: "When one appears or changes, the operator creates or updates the objects that it describes, also through the API server.",
         arrows: ["createRayCluster", "createDgd"],
-        badge: [326, 190],
-        also: [[790, 190]],
-        label: { text: "create", x: 338, y: 194 },
+        badge: [296, 126],
+        also: [[790, 126]],
+        label: { text: "create", x: 308, y: 130 },
       },
     ],
   },
@@ -602,7 +733,7 @@ const SELECTIONS: readonly Selection[] = [
     label: "PVC",
     tip: "A PersistentVolumeClaim, a request for storage that Pods can mount. This one is ReadWriteMany, so Pods on different nodes can mount it at the same time.",
     lit: ["obj-pvc", "volume"],
-    keep: ["control", "node-gpu", "head", "w0", "w1"],
+    keep: ["head", "w0", "w1"],
     dim: true,
     steps: [
       {
@@ -617,17 +748,17 @@ const SELECTIONS: readonly Selection[] = [
         text: "The StorageClass's provisioner creates a volume for the claim. The setup Job then fills it with the model and the dataset, and exits.",
         creates: ["volume", "file-models", "file-datasets", "file-weights"],
         createsFirst: true,
-        badge: [24, 482],
+        badge: [24, 486],
       },
       {
         text: "The Ray head and both workers mount it at /data. Slime writes each weight update there, and the engines read it.",
         arrows: ["mountHead", "mountW0", "mountW1"],
-        badge: [610, 466],
+        badge: [576, 472],
         also: [
-          [120, 466],
-          [794, 466],
+          [114, 472],
+          [738, 472],
         ],
-        label: { text: "mount /data", x: 622, y: 470 },
+        label: { text: "mount /data", x: 588, y: 476 },
       },
     ],
   },
@@ -638,7 +769,7 @@ const SELECTIONS: readonly Selection[] = [
     label: "DynamoGraphDeployment",
     tip: "Dynamo's object for an inference deployment, here one frontend and two SGLang workers. The Dynamo operator keeps their Pods running until you delete it.",
     lit: ["obj-dgd", "op-dynamo", "frontend", "w0", "w1"],
-    keep: [...NODES_AND_CONTROL, "volume"],
+    keep: ["volume"],
     dim: true,
     steps: [
       {
@@ -654,40 +785,38 @@ const SELECTIONS: readonly Selection[] = [
         arrows: ["watchDgd"],
         packets: [{ arrow: "watchDgd", label: "DGD" }],
         lights: ["op-dynamo"],
-        badge: [720, 168],
-        label: { text: "watches", x: 708, y: 172, anchor: "end" },
+        badge: [720, 126],
+        label: { text: "watches", x: 708, y: 130, anchor: "end" },
       },
       {
         text: "It creates a Pod for each component, the frontend, worker-0, and worker-1, through objects such as Deployments, plus their Services.",
         arrows: ["createDgd"],
         packets: [{ arrow: "createDgd", label: "3 Pods" }],
-        badge: [790, 168],
-        label: { text: "creates", x: 778, y: 172, anchor: "end" },
+        badge: [790, 126],
+        label: { text: "creates", x: 778, y: 130, anchor: "end" },
       },
       {
         text: "The scheduler puts each worker on a node with a free GPU, and the frontend on any node with room.",
-        arrows: ["schedFrontend", "schedW0", "schedW1"],
+        arrows: ["schedFrontend", "schedGpuR"],
         packets: [
           { arrow: "schedFrontend", label: "frontend" },
-          { arrow: "schedW0", label: "worker-0" },
-          { arrow: "schedW1", label: "worker-1" },
+          { arrow: "schedGpuR", label: "workers" },
         ],
         creates: ["frontend", "w0", "w1"],
-        badge: [193, 231],
-        also: [[350, 166]],
-        label: { text: "assigns nodes", x: 360, y: 279 },
+        badge: [456, 160],
+        label: { text: "schedules", x: 444, y: 164, anchor: "end" },
       },
       {
-        text: "Each worker mounts the shared volume and loads the model from /data.",
+        text: "Each worker mounts the shared volume and loads the model from /data onto its GPU.",
         arrows: ["load0", "load1"],
         packets: [
           { arrow: "load0", label: "model" },
           { arrow: "load1", label: "model" },
         ],
-        lights: ["proc-sglang0", "proc-sglang1"],
-        badge: [558, 466],
-        also: [[742, 466]],
-        label: { text: "loads the model", x: 570, y: 470 },
+        lights: ["proc-sglang0", "proc-sglang1", "bay-r0", "bay-r2"],
+        badge: [536.25, 470],
+        also: [[697.25, 470]],
+        label: { text: "loads the model", x: 616.75, y: 474, anchor: "middle" },
       },
     ],
   },
@@ -698,7 +827,6 @@ const SELECTIONS: readonly Selection[] = [
     label: "RayJob",
     tip: "KubeRay's object for one run: the Ray cluster to create, the command to run on it, and what to do when the command ends.",
     lit: ["obj-rayjob", "obj-raycluster", "op-kuberay", "head", "submitter"],
-    keep: NODES_AND_CONTROL,
     dim: true,
     steps: [
       {
@@ -714,24 +842,24 @@ const SELECTIONS: readonly Selection[] = [
         arrows: ["watchRayJob"],
         packets: [{ arrow: "watchRayJob", label: "RayJob" }],
         lights: ["op-kuberay"],
-        badge: [254, 168],
-        label: { text: "watches", x: 266, y: 172 },
+        badge: [226, 126],
+        label: { text: "watches", x: 238, y: 130 },
       },
       {
         text: "It creates a RayCluster from the RayJob's spec, and then the RayCluster's head Pod.",
         arrows: ["createRayCluster"],
         packets: [{ arrow: "createRayCluster", label: "RayCluster" }],
         creates: ["obj-raycluster"],
-        badge: [326, 168],
-        label: { text: "creates RayCluster", x: 338, y: 172 },
+        badge: [296, 126],
+        label: { text: "creates", x: 308, y: 130 },
       },
       {
         text: "The scheduler puts the head Pod on a node with a free GPU, and Ray starts in it.",
-        arrows: ["schedHead"],
-        packets: [{ arrow: "schedHead", label: "head Pod" }],
+        arrows: ["schedGpuL"],
+        packets: [{ arrow: "schedGpuL", label: "head Pod" }],
         creates: ["head"],
-        badge: [193, 290],
-        label: { text: "assigns a GPU node", x: 205, y: 294 },
+        badge: [370, 160],
+        label: { text: "schedules", x: 378, y: 164 },
       },
       {
         text: "When Ray is ready, KubeRay starts the submitter, a Kubernetes Job whose Pod submits Slime's training script to the head and streams its log.",
@@ -739,14 +867,14 @@ const SELECTIONS: readonly Selection[] = [
         packets: [{ arrow: "submit", label: "train.py" }],
         creates: ["submitter"],
         createsFirst: true,
-        badge: [140, 290],
-        label: { text: "ray job submit", x: 132, y: 280, anchor: "end" },
+        badge: [140, 228],
+        label: { text: "ray job submit", x: 152, y: 232 },
       },
       {
-        text: "60 seconds after the job ends, KubeRay deletes the RayCluster and its head Pod. The RayJob keeps the job's status, and the submitter Pod keeps the driver log. The DGD's Pods keep serving.",
+        text: "60 seconds after the job ends, KubeRay deletes the RayCluster and its head Pod, which frees the GPU. The RayJob keeps the job's status, and the submitter Pod keeps the driver log. The DGD's Pods keep serving.",
         deletes: ["obj-raycluster", "head"],
         lights: ["frontend", "w0", "w1"],
-        badge: [38, 336],
+        badge: [46, 266],
       },
     ],
   },
@@ -757,7 +885,7 @@ const SELECTIONS: readonly Selection[] = [
     label: "RayCluster",
     tip: "KubeRay's object for one Ray cluster: a head Pod plus optional groups of worker Pods, which Ray calls its nodes. Here the RayJob creates it, with only a head Pod.",
     lit: ["obj-raycluster", "head"],
-    keep: ["control", "node-gpu", "op-kuberay"],
+    keep: ["op-kuberay"],
     dim: true,
     steps: [
       {
@@ -765,27 +893,27 @@ const SELECTIONS: readonly Selection[] = [
         arrows: ["createRayCluster"],
         packets: [{ arrow: "createRayCluster", label: "RayCluster" }],
         creates: ["obj-raycluster"],
-        badge: [326, 168],
-        label: { text: "creates", x: 338, y: 172 },
+        badge: [296, 126],
+        label: { text: "creates", x: 308, y: 130 },
       },
       {
         text: "The scheduler puts the head Pod on a node with a free GPU.",
-        arrows: ["schedHead"],
-        packets: [{ arrow: "schedHead", label: "head Pod" }],
+        arrows: ["schedGpuL"],
+        packets: [{ arrow: "schedGpuL", label: "head Pod" }],
         creates: ["head"],
-        badge: [193, 290],
-        label: { text: "assigns a GPU node", x: 205, y: 294 },
+        badge: [370, 160],
+        label: { text: "schedules", x: 378, y: 164 },
       },
       {
         text: "Ray starts in the head Pod, including its dashboard and Jobs API on port 8265. Ray treats the Pod as one Ray node.",
         lights: ["proc-ray"],
-        badge: [38, 336],
+        badge: [46, 266],
       },
       {
         text: "That's the whole Ray cluster, because this trainer needs one GPU. A bigger run adds a group of worker Pods, and Ray spreads the trainer across their GPUs.",
-        arrows: ["rayWorker"],
-        badge: [375, 326],
-        ghost: "rayworker",
+        lights: ["bay-l1", "bay-l2", "bay-l3"],
+        badge: [112, 377],
+        ghost: true,
       },
     ],
   },
@@ -805,8 +933,6 @@ const SELECTIONS: readonly Selection[] = [
       "w1",
       "proc-sidecar0",
       "proc-sidecar1",
-      "node-cpu",
-      "node-gpu",
       "volume",
     ],
     dim: true,
@@ -815,34 +941,34 @@ const SELECTIONS: readonly Selection[] = [
         text: "The submitter sends the training script to the Jobs API in the head Pod, on port 8265.",
         arrows: ["submit"],
         packets: [{ arrow: "submit", label: "train.py" }],
-        badge: [140, 290],
-        label: { text: "ray job submit", x: 132, y: 280, anchor: "end" },
+        badge: [140, 228],
+        label: { text: "ray job submit", x: 152, y: 232 },
       },
       {
         text: "Ray runs the script as the driver, on CPU. The driver starts Ray actors such as the Megatron-LM trainer, which gets the head's GPU.",
-        lights: ["proc-slime", "proc-megatron"],
-        badge: [38, 336],
+        lights: ["proc-slime", "proc-megatron", "bay-l0"],
+        badge: [46, 266],
       },
       {
         text: "At startup, Slime reads /server_info from each engine on port 30000, and checks the engine's settings against the ones it would have launched the engine with.",
         arrows: ["control"],
         packets: [{ arrow: "control", label: "/server_info" }],
         lights: ["proc-sglang0", "proc-sglang1"],
-        badge: [375, 372],
-        label: { text: "/server_info", x: 356, y: 390 },
+        badge: [392, 304],
+        label: { text: "/server_info", x: 356, y: 328 },
       },
       {
         text: "Each round, Slime sends the rollouts through the frontend, scores the answers, and trains on them. Select Rollouts to follow one request.",
         arrows: ["rollouts", "route0", "route1"],
-        badge: [409, 300],
-        label: { text: "rollouts :8000", x: 417, y: 290 },
+        badge: [370, 250],
+        label: { text: "rollouts :8000", x: 382, y: 254 },
       },
       {
         text: "After each training step, it syncs the new weights to both engines through the shared volume. Select Weight sync to follow one sync.",
         arrows: ["write", "control", "load0", "load1"],
-        badge: [330, 466],
-        also: [[650, 466]],
-        label: { text: "weight sync", x: 316, y: 472, anchor: "end" },
+        badge: [78, 470],
+        also: [[616.75, 470]],
+        label: { text: "weight sync", x: 88, y: 474 },
       },
     ],
   },
@@ -854,7 +980,7 @@ const SELECTIONS: readonly Selection[] = [
     tip: "How Slime gets its rollouts: each request goes through the Dynamo frontend to one SGLang engine, and the tokens stream back the same way.",
     more: "The frontend routes round-robin in this tutorial, the only routing mode tested with Slime.",
     lit: ["proc-slime", "frontend", "proc-sglang0", "proc-sglang1"],
-    keep: ["head", "proc-megatron", "w0", "w1", "proc-sidecar0", "proc-sidecar1", "node-cpu", "node-gpu"],
+    keep: ["head", "proc-megatron", "w0", "w1", "proc-sidecar0", "proc-sidecar1"],
     dim: true,
     steps: [
       {
@@ -862,8 +988,8 @@ const SELECTIONS: readonly Selection[] = [
         arrows: ["rollouts"],
         packets: [{ arrow: "rollouts", label: "prompt" }],
         lights: ["frontend"],
-        badge: [409, 300],
-        label: { text: "/generate :8000", x: 417, y: 290 },
+        badge: [370, 250],
+        label: { text: "/generate", x: 382, y: 254 },
       },
       {
         text: "The frontend picks an engine for each request, round-robin, and sends it to that engine's Dynamo sidecar, which passes it to SGLang.",
@@ -873,8 +999,8 @@ const SELECTIONS: readonly Selection[] = [
           { arrow: "route1", label: "prompt" },
         ],
         lights: ["proc-sglang0", "proc-sglang1"],
-        badge: [560, 274],
-        label: { text: "round-robin", x: 572, y: 280 },
+        badge: [576, 228],
+        label: { text: "round-robin", x: 588, y: 248 },
       },
       {
         text: "The engine generates the answer on its GPU, and the sidecar streams the tokens back with their log-probabilities.",
@@ -883,17 +1009,17 @@ const SELECTIONS: readonly Selection[] = [
           { arrow: "route0", label: "tokens", reverse: true },
           { arrow: "route1", label: "tokens", reverse: true },
         ],
-        lights: ["frontend"],
-        badge: [720, 314],
-        label: { text: "tokens back", x: 732, y: 318 },
+        lights: ["frontend", "bay-r0", "bay-r2"],
+        badge: [738, 257],
+        label: { text: "tokens back", x: 726, y: 262, anchor: "end" },
       },
       {
         text: "The frontend streams them back to Slime, which scores each answer: 1 if the final answer is right, 0 if not. When all 64 are in, Megatron-LM trains on them.",
         arrows: ["rollouts"],
         packets: [{ arrow: "rollouts", label: "tokens", reverse: true }],
         lights: ["proc-slime", "proc-megatron"],
-        badge: [440, 231],
-        label: { text: "streams back", x: 380, y: 222 },
+        badge: [430, 197],
+        label: { text: "streams back", x: 430, y: 184, anchor: "middle" },
       },
     ],
   },
@@ -904,52 +1030,63 @@ const SELECTIONS: readonly Selection[] = [
     label: "Weight sync",
     tip: "How the engines get each new version of the weights: as files on the shared volume, with Slime driving each engine directly on port 30000.",
     more: "Slime also syncs once before the first rollout, so the engines start from the trainer's exact weights. The tutorial syncs through files because the default NCCL transport fails with the SGLang engines in these Dynamo images.",
-    lit: ["proc-slime", "proc-megatron", "volume", "file-weights", "file-ckpt", "proc-sglang0", "proc-sglang1"],
-    keep: ["head", "w0", "w1", "node-gpu"],
+    lit: [
+      "proc-slime",
+      "proc-megatron",
+      "volume",
+      "file-weights",
+      "file-ckpt",
+      "proc-sglang0",
+      "proc-sglang1",
+      "bay-l0",
+      "bay-r0",
+      "bay-r2",
+    ],
+    keep: ["head", "w0", "w1"],
     dim: true,
     steps: [
       {
-        text: "After each training step, Slime's Megatron-LM trainer saves the new weights to /data/weight-updates as a full Hugging Face checkpoint, such as weight_v000002, about 1.2 GB for Qwen3-0.6B.",
+        text: "After each training step, Slime's Megatron-LM trainer saves the new weights from its GPU to /data/weight-updates as a full Hugging Face checkpoint, such as weight_v000002, about 1.2 GB for Qwen3-0.6B.",
         arrows: ["write"],
         packets: [{ arrow: "write", label: "v2" }],
         creates: ["file-ckpt"],
         lights: ["file-weights"],
-        badge: [330, 466],
-        label: { text: "write v2", x: 316, y: 472, anchor: "end" },
+        badge: [78, 470],
+        label: { text: "write v2", x: 88, y: 474 },
       },
       {
         text: "Slime pauses generation on each engine, through the engine's own Service on port 30000. This control path doesn't go through the frontend.",
         arrows: ["control"],
         packets: [{ arrow: "control", label: "pause" }],
-        badge: [375, 372],
-        label: { text: "pause", x: 356, y: 390 },
+        badge: [392, 304],
+        label: { text: "pause", x: 356, y: 328 },
       },
       {
         text: "It calls each engine's /update_weights_from_disk with the checkpoint's path.",
         arrows: ["control"],
         packets: [{ arrow: "control", label: "reload" }],
-        badge: [409, 372],
-        label: { text: "reload", x: 356, y: 404 },
+        badge: [428, 304],
+        label: { text: "reload", x: 356, y: 343 },
       },
       {
-        text: "Each engine reads the checkpoint from /data into its GPU memory, in place of the old weights.",
+        text: "Each engine reads the checkpoint from /data into its GPU's memory, in place of the old weights.",
         arrows: ["load0", "load1"],
         packets: [
           { arrow: "load0", label: "v2" },
           { arrow: "load1", label: "v2" },
         ],
         lights: ["proc-sglang0", "proc-sglang1"],
-        badge: [558, 466],
-        also: [[742, 466]],
-        label: { text: "load v2", x: 650, y: 472, anchor: "middle" },
+        badge: [536.25, 470],
+        also: [[697.25, 470]],
+        label: { text: "load v2", x: 616.75, y: 474, anchor: "middle" },
       },
       {
         text: "Slime resumes generation, and the next round's rollouts use the new weights. Then it deletes the checkpoint directory.",
         arrows: ["control"],
         packets: [{ arrow: "control", label: "resume" }],
         deletes: ["file-ckpt"],
-        badge: [443, 372],
-        label: { text: "resume", x: 356, y: 418 },
+        badge: [464, 304],
+        label: { text: "resume", x: 356, y: 358 },
       },
     ],
   },
@@ -961,6 +1098,23 @@ const GROUPS: ReadonlyArray<{ id: GroupId; label: string }> = [
   { id: "ray", label: "Ray" },
   { id: "flows", label: "Flows" },
 ];
+
+/**
+ * Containers come into focus with what they hold: a node with its Pods, a
+ * side with its nodes, and the engines' outline with the engines.
+ */
+const CONTAINS: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["lane-l", ["submitter", "op-kuberay"]],
+  ["lane-r", ["frontend", "op-dynamo"]],
+  ["gpu-l", ["head", "bay-l0", "bay-l1", "bay-l2", "bay-l3"]],
+  ["gpu-r", ["w0", "w1", "bay-r0", "bay-r1", "bay-r2", "bay-r3"]],
+  ["engines", ["w0", "w1"]],
+  ["group-l", ["lane-l", "gpu-l"]],
+  ["group-r", ["lane-r", "gpu-r"]],
+];
+
+/** The step of Weight sync at which the engines load the new weights. */
+const WEIGHTS_LOAD_STEP = 3;
 
 const TIP_WIDTH = 300;
 
@@ -1038,16 +1192,21 @@ export function SlimeClusterMap() {
   };
 
   // In focus for the whole path: what the selection names, and what its steps
-  // create or delete. A step's lights join them once the path reaches it.
+  // create or delete. A step's lights join them once the path reaches it, and
+  // containers join with what they hold.
   const usesEntry = steps.some((step) => step.arrows?.includes("entry"));
+  const usesControl = steps.some((step) => step.arrows?.some((arrow) => CONTROL_ARROWS.has(arrow)));
   const focus = new Set<string>([
     ...(sel?.lit ?? []),
     ...(sel?.keep ?? []),
     ...steps.flatMap((step) => [...(step.creates ?? []), ...(step.deletes ?? [])]),
     ...steps.slice(0, Math.min(at, steps.length - 1) + 1).flatMap((step) => step.lights ?? []),
     ...(usesEntry ? ["you"] : []),
+    ...(usesControl ? ["control"] : []),
   ]);
-  if (focus.has("w0") || focus.has("w1")) focus.add("engines");
+  for (const [container, parts] of CONTAINS) {
+    if (parts.some((part) => focus.has(part))) focus.add(container);
+  }
   // A selection that names some of a Pod's processes blurs that Pod's other processes.
   const named = new Set<string>([...(sel?.lit ?? []), ...(sel?.keep ?? [])]);
   const podsWithNamedProcs = new Set(
@@ -1056,9 +1215,9 @@ export function SlimeClusterMap() {
 
   /**
    * Emphasis for one element: lit by the selection, pulsing as a packet
-   * arrives, or blurred into the background. Files and processes follow the
-   * volume or Pod that holds them, so they only blur on their own when
-   * `dimmable` says so.
+   * arrives, or blurred into the background. Files, GPUs, and processes
+   * follow the volume, node, or Pod that holds them, so they only blur on
+   * their own when `dimmable` says so.
    */
   const state = (id: string, dimmable = true) => {
     if (!sel) return "";
@@ -1073,6 +1232,15 @@ export function SlimeClusterMap() {
     if (isolated !== null) return index === isolated ? " is-active" : " is-faded";
     if (current !== null) return index === current ? " is-current" : "";
     return "";
+  };
+
+  /** What a GPU shows: its job, or during Weight sync the version of the weights it holds. */
+  const bayText = (bay: (typeof BAYS)[number]): { now: string; was?: string } => {
+    if (selId !== "weights" || bay.role === "free") return { now: bay.label };
+    if (bay.role === "training") return { now: "weights v2" };
+    if (at < WEIGHTS_LOAD_STEP) return { now: "weights v1" };
+    if (at === WEIGHTS_LOAD_STEP && current === WEIGHTS_LOAD_STEP) return { now: "weights v2", was: "weights v1" };
+    return { now: "weights v2" };
   };
 
   const select = (id: SelId | null) => {
@@ -1185,12 +1353,12 @@ export function SlimeClusterMap() {
           className="slclu-svg"
           viewBox="0 0 860 566"
           role="img"
-          aria-label="The Slime tutorial on a Kubernetes cluster. The control plane holds the scheduler, which assigns each Pod to a node, and the API server, which stores the objects you apply. A CPU node runs the RayJob's submitter Pod and the KubeRay operator on the left, and the Dynamo frontend and the Dynamo operator on the right. A GPU node runs the Ray head Pod, with the Slime driver and Ray on CPU and the Megatron-LM trainer on one GPU, and two SGLang worker Pods with one GPU each. Slime sends rollout requests to the frontend on port 8000, which routes each one to an engine, and the tokens come back the same way. Slime controls each engine directly on port 30000. The trainer writes each weight update to the shared slime-data volume, and the engines load it from there."
+          aria-label="The Slime tutorial on a Kubernetes cluster. In the background, the control plane runs on its own nodes and holds the API server, which stores the objects you apply. On the left, KubeRay's side has a CPU node with the RayJob's submitter Pod and the KubeRay operator, and a GPU node with the Ray head Pod, which runs the Slime driver and Ray on CPU and the Megatron-LM trainer on one of the node's four GPUs. On the right, Dynamo's side has a CPU node with the Dynamo frontend and the Dynamo operator, and a GPU node with two SGLang worker Pods, each on its own GPU. Slime sends rollout requests to the frontend on port 8000, which routes each one to an engine, and the tokens come back the same way. Slime controls each engine directly on port 30000. The trainer writes each weight update from its GPU to the shared slime-data volume, and the engines load it from there onto their GPUs."
         >
           <g className={`slclu-you${state("you")}`}>
             <title>You, running kubectl and Helm from outside the cluster.</title>
-            <rect x={451} y={6} width={136} height={24} rx={7} />
-            <text x={519} y={22} textAnchor="middle">
+            <rect x={356} y={6} width={136} height={24} rx={7} />
+            <text x={424} y={22} textAnchor="middle">
               {">_ kubectl · helm"}
             </text>
           </g>
@@ -1204,26 +1372,27 @@ export function SlimeClusterMap() {
           </text>
 
           <g className={`slclu-box slclu-box--control${state("control")}`}>
-            <rect className="slclu-box__bg" x={24} y={68} width={812} height={84} rx={12} />
-            <text className="slclu-zone-label" x={38} y={86}>
+            <title>
+              The control plane: the API server, the scheduler, and the built-in controllers. It runs on its own nodes,
+              which the cloud provider runs on AKS, EKS, and GKE.
+            </title>
+            <rect className="slclu-box__bg" x={24} y={66} width={812} height={52} rx={10} />
+            <text className="slclu-zone-label" x={38} y={84}>
               CONTROL PLANE
             </text>
-            <text className="slclu-note" x={822} y={86} textAnchor="end">
-              run by the cloud provider on AKS, EKS, and GKE
+            {[0, 1, 2].map((index) => (
+              <g key={index} className="slclu-cpnode">
+                <rect x={38 + index * 18} y={94} width={14} height={12} rx={2.5} />
+                <line x1={41 + index * 18} y1={98} x2={49 + index * 18} y2={98} />
+                <line x1={41 + index * 18} y1={102} x2={49 + index * 18} y2={102} />
+              </g>
+            ))}
+            <text className="slclu-cpnote" x={96} y={104}>
+              its own nodes
             </text>
-            <rect className="slclu-sub" x={38} y={96} width={168} height={48} rx={9} />
-            <text className="slclu-box__title" x={50} y={115}>
-              scheduler
-            </text>
-            <text className="slclu-sub__text" x={50} y={135}>
-              picks each Pod&apos;s node
-            </text>
-            <rect className="slclu-sub" x={222} y={96} width={600} height={48} rx={9} />
-            <text className="slclu-box__title" x={236} y={115}>
+            <rect className="slclu-sub" x={192} y={74} width={630} height={36} rx={8} />
+            <text className="slclu-api" x={810} y={96.5} textAnchor="end">
               API server
-            </text>
-            <text className="slclu-sub__text" x={316} y={115}>
-              stores the objects you apply
             </text>
             {OBJECTS.map((object) => {
               const width = chipWidth(object.text);
@@ -1231,8 +1400,8 @@ export function SlimeClusterMap() {
               return (
                 <g key={object.id} className={`slclu-object slclu-own--${object.owner}${state(object.id)}`}>
                   <title>{object.title}</title>
-                  <rect x={x} y={121} width={width} height={18} rx={5} />
-                  <text x={object.cx} y={133.5} textAnchor="middle">
+                  <rect x={x} y={83} width={width} height={18} rx={5} />
+                  <text x={object.cx} y={95.5} textAnchor="middle">
                     {object.text}
                   </text>
                 </g>
@@ -1240,45 +1409,100 @@ export function SlimeClusterMap() {
             })}
           </g>
 
-          <g className={`slclu-box slclu-box--node${state("node-cpu")}`}>
-            <title>
-              A node without GPUs, such as a node in a CPU or system node pool. The Pods drawn here request no GPU, so the
-              scheduler could also place them on a GPU node.
-            </title>
-            <rect className="slclu-box__bg" x={24} y={182} width={812} height={86} rx={12} />
-            <text className="slclu-zone-label" x={38} y={200}>
-              CPU NODE
-            </text>
-          </g>
-
-          <g className={`slclu-box slclu-box--node${state("node-gpu")}`}>
-            <title>
-              A node with GPUs. The scheduler places the Pods that request a GPU on nodes like this one, and can spread
-              them across several.
-            </title>
-            <rect className="slclu-box__bg" x={24} y={300} width={812} height={156} rx={12} />
-            <text className="slclu-zone-label" x={38} y={318}>
-              GPU NODE
-            </text>
-            <g className="slclu-gpus">
-              <title>This node has 8 GPUs. The tutorial uses 3: one for the trainer and one for each engine.</title>
-              {GPU_SLOTS.map((slot, index) => (
+          {SIDES.map((side) => (
+            <g key={side.id}>
+              <g className={`slclu-group slclu-own--${side.owner}${state(`group-${side.id}`)}`}>
                 <rect
-                  key={index}
-                  className={`slclu-gpu slclu-gpu--${slot}`}
-                  x={576 + index * 14}
-                  y={309}
-                  width={10}
-                  height={10}
-                  rx={2}
+                  className="slclu-group__bg"
+                  x={side.group.x}
+                  y={side.group.y}
+                  width={side.group.w}
+                  height={side.group.h}
+                  rx={14}
                 />
-              ))}
+                <text className="slclu-group__name" x={side.group.x + 14} y={side.group.y + 18}>
+                  {side.name}
+                  <tspan className="slclu-group__role" dx={6}>
+                    {side.role}
+                  </tspan>
+                </text>
+              </g>
+
+              <g className={`slclu-box slclu-box--lane${state(`lane-${side.id}`)}`}>
+                <title>
+                  A node without GPUs, such as one in a CPU or system node pool. These Pods request no GPU, so any node
+                  with room can run them.
+                </title>
+                <path className="slclu-box__bg" d={gappedRect(side.lane, 9, side.lane.x + 14 + LANE_LABEL_W)} />
+                <text className="slclu-lane__label" x={side.lane.x + 10} y={side.lane.y + 3.5}>
+                  CPU NODE
+                </text>
+              </g>
+
+              <g className={`slclu-box slclu-box--gpu${state(`gpu-${side.id}`)}`}>
+                <title>
+                  A GPU node, drawn with four GPUs. The scheduler places each Pod that requests a GPU on a node with a free
+                  one, so the Ray head and the workers can share a node or spread across several.
+                </title>
+                <rect
+                  className="slclu-box__bg"
+                  x={side.gpu.x}
+                  y={side.gpu.y}
+                  width={side.gpu.w}
+                  height={side.gpu.h}
+                  rx={11}
+                />
+                <text className="slclu-zone-label slclu-gpu-label" x={side.gpu.x + 12} y={side.gpu.y + 18}>
+                  GPU NODE
+                </text>
+                {CONNECTORS.filter((connector) => connector.id.startsWith(`bay-${side.id}`)).map((connector) => (
+                  <line
+                    key={connector.id}
+                    className={`slclu-conn slclu-conn--${connector.role}`}
+                    x1={connector.x}
+                    y1={connector.y}
+                    x2={connector.x}
+                    y2={BAY_Y}
+                  />
+                ))}
+                {BAYS.filter((bay) => bay.side === side.id).map((bay) => {
+                  const text = bayText(bay);
+                  return (
+                    <g key={bay.id} className={`slclu-bay slclu-bay--${bay.role}${state(bay.id, false)}`}>
+                      <rect x={bay.x} y={BAY_Y} width={bay.w} height={BAY_H} rx={6} />
+                      <text className="slclu-bay__index" x={bay.x + bay.w / 2} y={BAY_Y + 14} textAnchor="middle">
+                        {`GPU ${bay.index}`}
+                      </text>
+                      {text.was ? (
+                        <text
+                          key={`was-${run}`}
+                          className="slclu-bay__job slclu-bay__job--was"
+                          x={bay.x + bay.w / 2}
+                          y={BAY_Y + 30}
+                          textAnchor="middle"
+                        >
+                          {text.was}
+                        </text>
+                      ) : null}
+                      <text
+                        key={`now-${text.now}-${text.was ? run : "still"}`}
+                        className={`slclu-bay__job${text.was ? " slclu-bay__job--new" : ""}`}
+                        x={bay.x + bay.w / 2}
+                        y={BAY_Y + 30}
+                        textAnchor="middle"
+                      >
+                        {text.now}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
             </g>
-          </g>
+          ))}
 
           <g className={`slclu-box slclu-box--volume${state("volume")}`}>
-            <rect className="slclu-box__bg" x={24} y={482} width={812} height={60} rx={12} />
-            <text className="slclu-zone-label" x={38} y={501}>
+            <rect className="slclu-box__bg" x={24} y={486} width={812} height={56} rx={12} />
+            <text className="slclu-zone-label" x={38} y={505}>
               SHARED VOLUME · slime-data PVC · ReadWriteMany · mounted at /data
             </text>
             {FILES.reduce<{ x: number; nodes: ReactNode[] }>(
@@ -1290,8 +1514,8 @@ export function SlimeClusterMap() {
                       key={file.id}
                       className={`slclu-file${file.id === "file-ckpt" ? " slclu-file--new" : ""}${state(file.id, false)}`}
                     >
-                      <rect x={row.x} y={512} width={width} height={18} rx={5} />
-                      <text x={row.x + 7} y={524.5}>
+                      <rect x={row.x} y={515} width={width} height={18} rx={5} />
+                      <text x={row.x + 7} y={527.5}>
                         {file.text}
                       </text>
                     </g>,
@@ -1304,44 +1528,74 @@ export function SlimeClusterMap() {
             ).nodes}
           </g>
 
-          <rect className={`slclu-engines${state("engines")}`} x={470} y={328} width={360} height={92} rx={12} />
+          <rect className={`slclu-engines${state("engines")}`} x={494} y={268} width={326} height={90} rx={11} />
 
-          {PODS.map((pod) => (
-            <g key={pod.id} className={`slclu-pod slclu-own--${pod.owner}${state(pod.id)}`}>
-              <title>{`${pod.name} Pod. ${pod.detail}`}</title>
-              <rect className="slclu-pod__halo" x={pod.x} y={pod.y} width={pod.w} height={pod.h} rx={9} />
-              <rect className="slclu-pod__box" x={pod.x} y={pod.y} width={pod.w} height={pod.h} rx={9} />
-              <text className="slclu-pod__name" x={pod.x + 10} y={pod.y + 15}>
-                {pod.name} Pod
-              </text>
-              {pod.procs.map((proc, index) => {
-                const y = pod.y + 24 + index * 24;
-                return (
-                  <g
-                    key={proc.id}
-                    className={`slclu-proc slclu-own--${proc.owner}${state(proc.id, podsWithNamedProcs.has(pod.id))}`}
-                  >
-                    <rect className="slclu-proc__bg" x={pod.x + 5} y={y - 2} width={pod.w - 10} height={20} rx={5} />
-                    <rect className="slclu-proc__lit" x={pod.x + 5} y={y - 2} width={pod.w - 10} height={20} rx={5} />
-                    <g className={`slclu-chip slclu-chip--${proc.on === "GPU" ? proc.role : "cpu"}`}>
-                      <rect x={pod.x + 10} y={y} width={32} height={16} rx={4} />
-                      <text x={pod.x + 26} y={y + 11.5} textAnchor="middle">
-                        {proc.on}
+          {PODS.map((pod) => {
+            const rows = pod.compact ? ROWS.compact : ROWS.normal;
+            return (
+              <g
+                key={pod.id}
+                className={`slclu-pod slclu-own--${pod.owner}${pod.compact ? " slclu-pod--compact" : ""}${state(pod.id)}`}
+              >
+                <title>{`${pod.name} Pod. ${pod.detail}`}</title>
+                <rect className="slclu-pod__halo" x={pod.x} y={pod.y} width={pod.w} height={pod.h} rx={9} />
+                <rect className="slclu-pod__box" x={pod.x} y={pod.y} width={pod.w} height={pod.h} rx={9} />
+                <text className="slclu-pod__name" x={pod.x + (pod.compact ? 8 : 10)} y={pod.y + (pod.compact ? 12.5 : 15)}>
+                  {pod.name} Pod
+                </text>
+                {pod.procs.map((proc, index) => {
+                  const y = pod.y + rows.start + index * 24;
+                  const pad = (rows.rowH - rows.chipH) / 2;
+                  return (
+                    <g
+                      key={proc.id}
+                      className={`slclu-proc slclu-own--${proc.owner}${state(proc.id, podsWithNamedProcs.has(pod.id))}`}
+                    >
+                      <rect
+                        className="slclu-proc__bg"
+                        x={pod.x + 5}
+                        y={y - pad}
+                        width={pod.w - 10}
+                        height={rows.rowH}
+                        rx={5}
+                      />
+                      <rect
+                        className="slclu-proc__lit"
+                        x={pod.x + 5}
+                        y={y - pad}
+                        width={pod.w - 10}
+                        height={rows.rowH}
+                        rx={5}
+                      />
+                      <g className={`slclu-chip slclu-chip--${proc.on === "GPU" ? proc.role : "cpu"}`}>
+                        <rect x={pod.x + rows.chipX} y={y} width={rows.chipW} height={rows.chipH} rx={4} />
+                        <text
+                          x={pod.x + rows.chipX + rows.chipW / 2}
+                          y={y + rows.chipH / 2 + 3.4}
+                          textAnchor="middle"
+                        >
+                          {proc.on}
+                        </text>
+                      </g>
+                      <text className="slclu-proc__name" x={pod.x + rows.nameX} y={y + rows.chipH / 2 + 4}>
+                        {proc.name}
                       </text>
+                      {proc.note ? (
+                        <text
+                          className="slclu-proc__note"
+                          x={pod.x + pod.w - 12}
+                          y={y + rows.chipH / 2 + 4}
+                          textAnchor="end"
+                        >
+                          {proc.note}
+                        </text>
+                      ) : null}
                     </g>
-                    <text className="slclu-proc__name" x={pod.x + 49} y={y + 12}>
-                      {proc.name}
-                    </text>
-                    {proc.note ? (
-                      <text className="slclu-proc__note" x={pod.x + pod.w - 12} y={y + 12} textAnchor="end">
-                        {proc.note}
-                      </text>
-                    ) : null}
-                  </g>
-                );
-              })}
-            </g>
-          ))}
+                  );
+                })}
+              </g>
+            );
+          })}
 
           <g className="slclu-flows">
             {FLOW_LINES.map((line) => (
@@ -1371,36 +1625,18 @@ export function SlimeClusterMap() {
                 <g key={index} className={`slclu-flow__step${stepState(index)}`}>
                   {step.ghost ? (
                     <g className="slclu-ghost">
-                      <rect
+                      <path
                         className="slclu-ghost__box"
-                        x={GHOST_BOX.x}
-                        y={GHOST_BOX.y}
-                        width={GHOST_BOX.w}
-                        height={GHOST_BOX.h}
-                        rx={9}
+                        d={gappedRect(RAY_WORKER_GHOST, 9, RAY_WORKER_GHOST.x + 20 + GHOST_LABEL_W)}
                       />
-                      <text className="slclu-ghost__name" x={GHOST_BOX.x + 8} y={GHOST_BOX.y + 15}>
-                        {GHOSTS[step.ghost].name}
-                      </text>
-                      <rect
-                        className="slclu-ghost__chip"
-                        x={GHOST_BOX.x + 8}
-                        y={GHOST_BOX.y + 23}
-                        width={32}
-                        height={16}
-                        rx={4}
-                      />
-                      <text className="slclu-ghost__on" x={GHOST_BOX.x + 24} y={GHOST_BOX.y + 34.5} textAnchor="middle">
-                        {GHOSTS[step.ghost].on}
-                      </text>
-                      <text className="slclu-ghost__note" x={GHOST_BOX.x + 45} y={GHOST_BOX.y + 35}>
-                        {GHOSTS[step.ghost].note}
+                      <text className="slclu-ghost__name" x={RAY_WORKER_GHOST.x + 16} y={RAY_WORKER_GHOST.y + 3.5}>
+                        Ray worker Pods, in a bigger run
                       </text>
                     </g>
                   ) : null}
                   {step.arrows?.map((id) => (
                     <g key={id} className={`slclu-arrow${ARROWS[id].dashed ? " slclu-arrow--dashed" : ""}`}>
-                      <path d={DRAWN[id].d} pathLength={1} />
+                      <path d={DRAWN[id].d} pathLength={ARROWS[id].dashed ? undefined : 1} />
                       {DRAWN[id].heads.map((points) => (
                         <polygon key={points} points={points} />
                       ))}
@@ -1518,6 +1754,13 @@ export function SlimeClusterMap() {
           control
         </span>
         <span>
+          <svg className="slclu-key-line slclu-key-line--dotted" viewBox="0 0 22 10" aria-hidden="true">
+            <path d="M1 5H15" />
+            <polygon points="21,5 14,1.5 14,8.5" />
+          </svg>
+          operator manages
+        </span>
+        <span>
           <i className="slclu-key slclu-key--training" aria-hidden="true" />
           <i className="slclu-key slclu-key--inference" aria-hidden="true" />
           <i className="slclu-key slclu-key--free" aria-hidden="true" /> GPU: training, inference, free
@@ -1540,9 +1783,10 @@ export function SlimeClusterMap() {
               <>
                 <p className="slclu-panel__title">How the parts fit together</p>
                 <p className="slclu-panel__text">
-                  Each box with a name is a Pod, colored by who runs it, and each row inside a Pod is a process on CPU or
-                  GPU. Solid arrows carry data and dashed arrows carry control. Select a term or a flow to bring its parts
-                  forward and play its path step by step.
+                  Each box with a name is a Pod, colored by who runs it, and each row inside a Pod is a process. A Pod
+                  that needs a GPU runs on a GPU node and gets one of its GPUs; the rest need no GPU, so any node can run
+                  them. Solid arrows carry data and dashed arrows carry control. Select a term or a flow to bring its
+                  parts forward and play its path step by step.
                 </p>
               </>
             )}
