@@ -222,14 +222,14 @@ kubectl logs -n "$NAMESPACE" -f job/slime-grpo
 The log is long. These lines trace the integration, in order:
 
 ```text
-[2026-11-05 00:58:43] external.py:147 - Detected external SGLang engines: [{'url': 'http://slime-sglang-engine-0:30000', ...}, {'url': 'http://slime-sglang-engine-1:30000', ...}]
-(RolloutManager pid=2377) [2026-11-05 00:58:56] deployment.py:61 - Router launched at 10.244.5.20:3880, Prometheus port: 4381
-(MegatronTrainRayActor pid=2378) [2026-11-05 00:59:17] hf_checkpoint_saver.py:56 - Saving model in HuggingFace format to /data/weight-updates/weight_v000001
-(MegatronTrainRayActor pid=2378) [2026-11-05 00:59:23] train_metric_utils.py:135 - rollout 0: {'rollout/response_lengths': 137.765625, ..., 'rollout/raw_reward': 0.640625, ...}
-(MegatronTrainRayActor pid=2378) [2026-11-05 00:59:29] model.py:976 - step 0: {..., 'train/train_rollout_logprob_abs_diff': 0.010109774768352509, 'train/grad_norm': 2.381645679473877, ...}
-(MegatronTrainRayActor pid=2378) [2026-11-05 00:59:29] hf_checkpoint_saver.py:56 - Saving model in HuggingFace format to /data/weight-updates/weight_v000002
+[2026-12-09 01:30:15] external.py:147 - Detected external SGLang engines: [{'url': 'http://slime-sglang-engine-0:30000', ...}, {'url': 'http://slime-sglang-engine-1:30000', ...}]
+(RolloutManager pid=2522) [2026-12-09 01:30:29] deployment.py:61 - Router launched at 10.244.7.143:4400, Prometheus port: 5156
+(MegatronTrainRayActor pid=2524) [2026-12-09 01:30:53] hf_checkpoint_saver.py:56 - Saving model in HuggingFace format to /data/weight-updates/weight_v000001
+(MegatronTrainRayActor pid=2524) [2026-12-09 01:30:59] train_metric_utils.py:135 - rollout 0: {'rollout/response_lengths': 132.125, ..., 'rollout/raw_reward': 0.734375, ...}
+(MegatronTrainRayActor pid=2524) [2026-12-09 01:31:06] model.py:976 - step 0: {..., 'train/train_rollout_logprob_abs_diff': 0.009821952320635319, 'train/grad_norm': 2.0789661407470703, ...}
+(MegatronTrainRayActor pid=2524) [2026-12-09 01:31:07] hf_checkpoint_saver.py:56 - Saving model in HuggingFace format to /data/weight-updates/weight_v000002
 ...
-SUCC cli.py:67 -- Job 'slime-grpo-d5tcx' succeeded
+SUCC cli.py:67 -- Job 'slime-grpo-zwhw8' succeeded
 ```
 
 1. Slime reads `/server_info` from both engines.
@@ -255,7 +255,7 @@ kubectl get rayjob slime-grpo -n "$NAMESPACE"
 
 ```text
 NAME         JOB STATUS   DEPLOYMENT STATUS   RAY CLUSTER NAME   START TIME             END TIME               AGE
-slime-grpo   SUCCEEDED    Complete            slime-grpo-6gsc7   2026-11-05T00:57:54Z   2026-11-05T01:00:30Z   2m40s
+slime-grpo   SUCCEEDED    Complete            slime-grpo-fd6tw   2026-12-09T01:25:07Z   2026-12-09T01:32:14Z   7m8s
 ```
 
   </Step>
@@ -326,5 +326,5 @@ kubectl delete namespace "$NAMESPACE"
 
 - **Add engines.** Add `worker-2` and later components to the DGD, each with one replica and its own engine Service, and list every engine address in `--rollout-external-engine-addrs`.
 - **Train on more GPUs.** Add a `workerGroupSpecs` group to the RayJob with the same image and volumes, and raise `--actor-num-nodes` or `--actor-num-gpus-per-node` to match. Keep the GPU on the head.
-- **Compare routing.** The frontend uses round-robin routing, although the 8 samples for each prompt share a prefix. See [Routing](serve-inference.mdx#routing) to decide whether KV-aware routing suits your rollouts.
+- **Try KV-aware routing.** The frontend routes round-robin. [Routing](serve-inference.mdx#routing) compares it with KV-aware routing, which made no difference on this tutorial and saved prefill on multi-turn rollouts, and lists the settings that KV-aware routing needs.
 - **Compare weight-update transports.** Slime's [external rollout engine guide](https://github.com/THUDM/slime/blob/main/docs/en/advanced/external-rollout-engines.md) covers NCCL, full-checkpoint disk, and delta disk updates.
