@@ -18,7 +18,7 @@ If your GPU nodes have taints, add matching tolerations to every Pod template th
 <Steps toc={true}>
   <Step title="Install the Dynamo Kubernetes Platform" id="install-the-dynamo-kubernetes-platform">
 
-Follow [Install Dynamo on Kubernetes](../../../kubernetes/installation/install-dynamo.md). The guide also covers the GPU Operator that provides the `nvidia.com/gpu` resource. The Slime and Dynamo images use CUDA 13, so the GPU nodes need NVIDIA driver 580 or later. Use platform version 1.7.0, to match the Dynamo images on these pages.
+Follow [Install Dynamo on Kubernetes](../../../kubernetes/installation/install-dynamo.md). The guide also covers the GPU Operator that provides the `nvidia.com/gpu` resource. The Slime and Dynamo images use CUDA 13, so the GPU nodes need NVIDIA driver 580 or later. Use platform version 1.7.0, which matches the Dynamo images on these pages and is the version that they were validated with.
 
   </Step>
   <Step title="Install KubeRay" id="install-kuberay">

@@ -201,6 +201,22 @@ import { SlimeIntegrationMap } from "@/components/SlimeIntegrationMap";
 <SlimeIntegrationMap />
 ```
 
+### SlimeRoutingChart
+
+On the Slime Serve Inference page only, under Routing. It takes no props and
+renders its own styles from `SlimeRoutingChartStyles.tsx`. Two column charts
+compare KV-aware routing with round-robin over the 10 steps of two runs of
+Slime's ReTool example: the prompt tokens that the engines computed, and each
+rollout's time. Hovering or focusing a step shows both values, and a
+collapsed table lists every value. The page's `<llms-only>` table repeats the
+numbers, so change both together.
+
+```mdx
+import { SlimeRoutingChart } from "@/components/SlimeRoutingChart";
+
+<SlimeRoutingChart />
+```
+
 ## Generated Modules
 
 `nightly-selector-data.generated.ts` is gitignored and rebuilt by the docs
