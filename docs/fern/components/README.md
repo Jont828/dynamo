@@ -171,14 +171,15 @@ import { SlimeRLLoop } from "@/components/SlimeRLLoop";
 ### SlimeClusterMap
 
 On the Slime Integration overview only. It takes no props and renders its own
-styles from `SlimeClusterMapStyles.tsx`. It is the overview's system diagram:
-the tutorial's Pods on a Kubernetes cluster, each colored by its owner, with
-the rollout, engine-control, and weight paths drawn between them. Each term
-and flow button (node, Pod, operator, RayJob, Rollouts, Weight sync, and so
-on) shows a short definition on hover. Selecting one blurs the parts it
-doesn't cover and plays its path step by step, with packets moving along the
-arrows and Pods appearing when their step creates them. Its Pods and paths
-follow the Slime tutorial pages.
+styles from `SlimeClusterMapStyles.tsx`. It is the overview's system diagram,
+laid out like the system-design diagram from the Slime docs review: the two
+operators on top, KubeRay's Ray cluster on the left, Dynamo's inference Pods
+on the right, and the shared volume below, each box colored by its owner,
+with the rollout, engine-control, and weight paths drawn between them. Two
+buttons, DynamoGraphDeployment and RayJob, each blur the parts that object
+doesn't involve and play what happens after you apply it, step by step, with
+packets moving along the arrows and Pods appearing when their step creates
+them. Its Pods and paths follow the Slime tutorial pages.
 
 ```mdx
 import { SlimeClusterMap } from "@/components/SlimeClusterMap";
