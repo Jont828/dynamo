@@ -228,22 +228,7 @@ The first start pulls the SGLang runtime image, which is about 16 GB. With the i
 
 If the worker Pods stay in `ContainerCreating`, check the volume. The operator runs DGD Pods with `fsGroup: 1000`. With some CSI drivers, kubelet then changes the group of every file on the volume before the Pod starts, which takes a long time on a volume with many files. Use a new volume for these pages.
 
-Then check the three addresses that the trainer uses, from inside the namespace. The SGLang runtime image includes `curl`:
-
-```bash
-ENGINE_POD=$(kubectl get pod -n "$NAMESPACE" -l dynamo.nvidia.com/slime-role=worker-0 -o name)
-for url in slime-sglang-engine-0:30000/health_generate \
-           slime-sglang-engine-1:30000/health_generate \
-           slime-sglang-frontend:8000/health; do
-  echo "$url -> $(kubectl exec -n "$NAMESPACE" "$ENGINE_POD" -- curl -s -o /dev/null -w '%{http_code}' "http://$url")"
-done
-```
-
-```text
-slime-sglang-engine-0:30000/health_generate -> 200
-slime-sglang-engine-1:30000/health_generate -> 200
-slime-sglang-frontend:8000/health -> 200
-```
+To check the endpoints that the trainer uses, run the endpoint check from the [Ray head during training](train.mdx#follow-the-training-log).
 
   </Step>
 </Steps>

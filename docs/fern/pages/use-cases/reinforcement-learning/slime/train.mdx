@@ -212,10 +212,39 @@ This run doesn't save the trained model. To keep it, add `--save` with a directo
   </Step>
   <Step title="Follow the training log" id="follow-the-training-log">
 
-Wait for Ray to start the job, then stream the driver log. The submitter is a Kubernetes Job with the same name as the RayJob:
+Wait for Ray to start the job:
 
 ```bash
 kubectl wait -n "$NAMESPACE" --for=jsonpath='{.status.jobStatus}'=RUNNING rayjob/slime-grpo --timeout=30m
+```
+
+To verify connectivity while the job is running, check all three endpoints from the Ray head, where the trainer runs. These requests use the same NetworkPolicy rules as the trainer's requests.
+
+```bash
+TRAINER_POD=$(kubectl get rayjob slime-grpo -n "$NAMESPACE" \
+  -o jsonpath='{.status.rayClusterStatus.head.podName}')
+kubectl exec -i -n "$NAMESPACE" "$TRAINER_POD" -c ray-head -- python3 - <<'PYTHON'
+from urllib.request import urlopen
+
+for endpoint in (
+    "slime-sglang-engine-0:30000/health_generate",
+    "slime-sglang-engine-1:30000/health_generate",
+    "slime-sglang-frontend:8000/health",
+):
+    with urlopen(f"http://{endpoint}", timeout=10) as response:
+        print(f"{endpoint} -> {response.status}")
+PYTHON
+```
+
+```text
+slime-sglang-engine-0:30000/health_generate -> 200
+slime-sglang-engine-1:30000/health_generate -> 200
+slime-sglang-frontend:8000/health -> 200
+```
+
+The submitter is a Kubernetes Job with the same name as the RayJob. Stream its driver log:
+
+```bash
 kubectl logs -n "$NAMESPACE" -f job/slime-grpo
 ```
 
