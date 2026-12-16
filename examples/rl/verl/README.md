@@ -38,6 +38,7 @@ walks through this example and the Slime example, with troubleshooting.
 | [`deploy/pvc.yaml`](deploy/pvc.yaml) | Volume `verl-dynamo-data` for the model, data, logs and checkpoints |
 | [`deploy/prepare-job.yaml`](deploy/prepare-job.yaml) | CPU-only Job that downloads the model and writes GSM8K in verl's format |
 | [`deploy/rayjob.yaml`](deploy/rayjob.yaml) | RayJob `verl-grpo` |
+| [`deploy-a100/`](deploy-a100/) | Kustomize overlay for the two-A100 smoke recipe |
 
 ## Build the Image
 
@@ -111,11 +112,14 @@ copies it again.
 - `context` installs a wheel from a local directory. Export the compiled wheel
   once with `EXPORT_WHEEL_DIR=<dir> examples/rl/verl/container/build.sh`, then
   build with `FLASH_ATTN_SOURCE=context FLASH_ATTN_WHEEL_DIR=<dir>`. The build
-  checks that the wheel was compiled against the image's PyTorch.
+  checks the Torch version when build metadata is present.
 - `url` downloads a prebuilt wheel that you have vetted, verified by
   `FLASH_ATTN_WHEEL_SHA256`. It must match PyTorch 2.13, CUDA 13.0 and Python
   3.12, and carry code for your GPUs. The build rejects a wheel whose file name
   names another PyTorch version or that links another CUDA runtime.
+
+For every source, set `FLASH_ATTN_CUDA_ARCHS` to the architectures the image
+must support. The build checks that the installed extension contains them.
 
 A registry cache with `mode=max` also keeps the compiled stage, for example
 `--cache-to type=registry,ref=<ref>,mode=max --cache-from type=registry,ref=<ref>`
@@ -208,6 +212,34 @@ apply it again; the next run reuses `/data/runs/verl-grpo`.
 ```bash
 kubectl -n "$NAMESPACE" delete rayjob verl-grpo
 ```
+
+## Run the Two-A100 Smoke Recipe
+
+Use the A100 overlay to run three GRPO steps with Qwen2.5-0.5B-Instruct on two
+A100 GPUs on one node. The overlay retains the non-root trainer and the same
+weight-update checks as the eight-GPU example.
+
+```bash
+FLASH_ATTN_CUDA_ARCHS=80 VERL_IMAGE_TAG=1.5.1-verl-6cbca9ce-sm80 \
+  REGISTRY=registry.example.com/rl PUSH=1 examples/rl/verl/container/build.sh
+```
+
+Set `VERL_TRAINER_IMAGE` to the pushed image digest. Use a dedicated namespace,
+set `STORAGE_CLASS` to a storage class that your cluster can provision, and
+configure pull access for the preparation and Ray head Pods when using a
+private registry. The jobs store Arrow's temporary datasets cache locally and
+keep model weights, input Parquet files, and output on the volume.
+
+```bash
+kubectl kustomize examples/rl/verl/deploy-a100 \
+  | envsubst '${STORAGE_CLASS} ${VERL_TRAINER_IMAGE}' > verl-a100.yaml
+kubectl -n "$NAMESPACE" apply -f verl-a100.yaml -l app.kubernetes.io/component=data-preparation
+kubectl -n "$NAMESPACE" wait --for=condition=complete job/verl-dynamo-prepare --timeout=30m
+kubectl -n "$NAMESPACE" apply -f verl-a100.yaml -l app.kubernetes.io/component=trainer
+```
+
+Follow the RayJob driver log and verify that all three steps and weight
+updates finish and the RayJob reports `SUCCEEDED`.
 
 ## Validate the Image on GPUs
 

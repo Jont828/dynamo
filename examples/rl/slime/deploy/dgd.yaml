@@ -90,8 +90,7 @@ spec:
         spec:
           tolerations:
             - key: nvidia.com/gpu
-              operator: Equal
-              value: "true"
+              operator: Exists
               effect: NoSchedule
           volumes:
             - name: data
@@ -157,8 +156,7 @@ spec:
         spec:
           tolerations:
             - key: nvidia.com/gpu
-              operator: Equal
-              value: "true"
+              operator: Exists
               effect: NoSchedule
           volumes:
             - name: data

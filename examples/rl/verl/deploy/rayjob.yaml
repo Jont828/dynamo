@@ -146,6 +146,8 @@ spec:
                 # only logging a warning.
                 - name: VERL_DYNAMO_REFIT_STRICT
                   value: "1"
+                - name: HF_DATASETS_CACHE
+                  value: /tmp/hf-datasets-cache
                 - name: HF_HOME
                   value: /data/hf-home
                 - name: POD_IP

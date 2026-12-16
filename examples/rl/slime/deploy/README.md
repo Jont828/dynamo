@@ -107,6 +107,35 @@ pull `rayproject/ray` and start. If the loop does not end, check that Pod with
 `kubectl get pod -n "$NAMESPACE" -l job-name=slime-grpo`. KubeRay deletes the
 Ray cluster 60 seconds after the job ends.
 
+## Run on A100
+
+Use the [A100 trainer Dockerfile](../container/Dockerfile.a100) with the same
+prepare Job, DGD, and RayJob. Reserve three A100s for training: one for the
+trainer and one for each SGLang engine. The preparation Job uses one A100
+before training starts.
+
+Build a CPython 3.12 FlashAttention **2.8.3** wheel against the pinned Slime
+image's PyTorch and CUDA 13 on an amd64 CUDA development builder. Set
+`FLASH_ATTENTION_FORCE_BUILD=TRUE`, `FLASH_ATTN_CUDA_ARCHS=80`, and
+`TORCH_CUDA_ARCH_LIST=8.0` when running `python3 -m pip wheel --no-build-isolation
+--no-deps --wheel-dir wheels flash-attn==2.8.3`. The image build verifies the
+wheel checksum, checks for A100 binaries, and ensures PyTorch loads the
+bundled cuDNN 9.20. The trainer Pods inherit those loader settings from the
+image.
+
+```bash
+wheel=flash_attn-2.8.3-cp312-cp312-linux_x86_64.whl
+wheel_sha256=$(sha256sum "wheels/$wheel" | cut -d ' ' -f 1)
+docker buildx build --platform linux/amd64 --push \
+  --build-arg "FLASH_ATTN_WHEEL_SHA256=$wheel_sha256" \
+  -f examples/rl/slime/container/Dockerfile.a100 \
+  -t registry.example.com/rl/dynamo-rl-slime:a100 wheels
+```
+
+Set `SLIME_TRAINER_IMAGE` to the pushed digest before rendering the example
+manifests. Configure image pull access for both the preparation and Ray head
+Pods if you use a private registry.
+
 ## Check the Run
 
 ```bash

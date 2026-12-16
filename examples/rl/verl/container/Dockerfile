@@ -131,6 +131,7 @@ COPY --from=fa-wheel /wheels/ /
 #############################################################################
 FROM ${DYNAMO_IMAGE} AS runtime
 ARG DYNAMO_IMAGE
+ARG FLASH_ATTN_CUDA_ARCHS=90
 ARG VERL_RECIPE_REPO=https://github.com/verl-project/verl-recipe.git
 # The reviewed verl-recipe snapshot, the merge of verl-recipe#156.
 ARG VERL_RECIPE_COMMIT=242c73fcadf331e7214c4b48f67423f45239cea8
@@ -328,6 +329,10 @@ so = importlib.util.find_spec("flash_attn_2_cuda").origin
 elf = subprocess.run(
     ["/usr/local/cuda/bin/cuobjdump", "--list-elf", so], capture_output=True, text=True, check=True
 ).stdout
+installed_sm = set(re.findall(r"sm_(\d+)", elf))
+required_sm = set(env["FLASH_ATTN_CUDA_ARCHS"].split(";"))
+missing_sm = required_sm - installed_sm
+assert not missing_sm, f"flash-attn is missing GPU binaries: {sorted(missing_sm)}"
 
 # The extension links PyTorch's CUDA runtime: a wheel for another CUDA major
 # (cu12) installs fine and then fails to load. readelf is in the base image's
@@ -355,7 +360,7 @@ info = {
     "base_image": env["DYNAMO_IMAGE"],
     "verl_commit": env["VERL_COMMIT"],
     "verl_recipe_commit": env["VERL_RECIPE_COMMIT"],
-    "flash_attn_sm": sorted(set(re.findall(r"sm_(\d+)", elf)), key=int),
+    "flash_attn_sm": sorted(installed_sm, key=int),
     "nccl_loaded": nccl,
     "versions": {name: md.version(name) for name in packages},
 }
