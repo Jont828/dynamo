@@ -7,6 +7,8 @@ subtitle: Install the operators, then stage the model and dataset on a shared vo
 
 ## Prerequisites
 
+We validated this tutorial on three NVIDIA H100 GPUs with the pinned Slime trainer image and `--attention-backend flash`.
+
 - A [Kubernetes](https://kubernetes.io/docs/setup/) cluster with NVIDIA GPU nodes and three free GPUs: one for each of the two SGLang engines and one for the trainer. The trainer's node also needs 16 CPUs and 200 GiB of memory free.
 - [`kubectl`](https://kubernetes.io/docs/tasks/tools/)
 - [Helm](https://helm.sh/docs/intro/install/)
