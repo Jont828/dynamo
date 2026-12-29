@@ -1,8 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import copy
 import importlib.util
+import json
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -172,6 +177,10 @@ class KubeRayPreflightTest(unittest.TestCase):
         self.controller["metadata"].update(
             namespace="dynamo-system",
             labels={"app.kubernetes.io/instance": "dynamo-platform"},
+            annotations={
+                "meta.helm.sh/release-name": "dynamo-platform",
+                "meta.helm.sh/release-namespace": "dynamo-system",
+            },
         )
         for selection in (("", ""), ("dynamo-system", "kuberay-operator")):
             with (
@@ -185,6 +194,133 @@ class KubeRayPreflightTest(unittest.TestCase):
         for release in (("dynamo-system", "other"), ("other", "dynamo-platform")):
             with self.subTest(release=release):
                 preflight.check(self.get, MINIMUM, "", "", *release)
+
+    def test_unannotated_release_labels_are_not_accepted_as_external(self):
+        self.controller["metadata"].update(
+            namespace="dynamo-system",
+            labels={"app.kubernetes.io/instance": "dynamo-platform"},
+        )
+        with self.assertRaisesRegex(ValueError, "outside this Helm release"):
+            preflight.check(
+                self.get, MINIMUM, "", "", "dynamo-system", "dynamo-platform"
+            )
+
+    @unittest.skipUnless(shutil.which("helm"), "requires Helm CLI")
+    def test_render_time_and_job_policies_agree(self):
+        cases = []
+        for image, expected in (
+            ("quay.io/kuberay/operator:v1.7.0", True),
+            ("quay.io/kuberay/operator:v1.10.0", True),
+            ("registry:5000/kuberay/operator:v1.7.1@sha256:abc", True),
+            ("quay.io/kuberay/operator@sha256:abc", False),
+            ("quay.io/kuberay/operator:v0.6.0", False),
+        ):
+            controller = copy.deepcopy(self.controller)
+            controller["metadata"]["namespace"] = "external-system"
+            controller["spec"]["template"]["spec"]["containers"][0]["image"] = image
+            cases.append((image, controller, {}, expected))
+        for field, value in (
+            ("observedGeneration", 0),
+            ("updatedReplicas", 0),
+            ("availableReplicas", 0),
+        ):
+            controller = copy.deepcopy(self.controller)
+            controller["status"][field] = value
+            cases.append((field, controller, {}, False))
+        cases.append(
+            (
+                "missing RayJob API",
+                copy.deepcopy(self.controller),
+                {"rayjobs.ray.io": None},
+                False,
+            )
+        )
+        cases.append(
+            (
+                "unserved v1",
+                copy.deepcopy(self.controller),
+                {
+                    "rayjobs.ray.io": {
+                        "spec": {"versions": [{"name": "v1", "served": False}]}
+                    }
+                },
+                False,
+            )
+        )
+        owned = copy.deepcopy(self.controller)
+        owned["metadata"].update(
+            namespace="test-system",
+            annotations={
+                "meta.helm.sh/release-name": "proto",
+                "meta.helm.sh/release-namespace": "test-system",
+            },
+        )
+        cases.append(("owned bundle", owned, {}, False))
+        lookalike = copy.deepcopy(self.controller)
+        lookalike["metadata"].update(
+            namespace="test-system", labels={"app.kubernetes.io/instance": "proto"}
+        )
+        cases.append(("labels without ownership", lookalike, {}, False))
+
+        with tempfile.TemporaryDirectory() as directory:
+            chart = Path(directory)
+            (chart / "templates").mkdir()
+            (chart / "Chart.yaml").write_text(
+                "apiVersion: v2\nname: parity\nversion: 0.0.0\n"
+            )
+            shutil.copy(ROOT / "templates/_kuberay-validation.tpl", chart / "templates")
+            (chart / "templates/check.yaml").write_text(
+                '{{- include "dynamo-platform.kuberay.validateExternal" '
+                '(dict "root" . "deployments" .Values.deployments '
+                '"minimum" .Values.minimum "crds" .Values.crds) }}\n'
+                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: parity\n"
+            )
+            for name, controller, overrides, expected in cases:
+                with self.subTest(name=name):
+                    crds = {key: copy.deepcopy(self.crd) for key in preflight.CRDS}
+                    crds.update(overrides)
+
+                    def get(path, missing_ok=False):
+                        if path.startswith(CRD_PATH):
+                            return crds[path.removeprefix(CRD_PATH)]
+                        return {"items": [controller]}
+
+                    if expected:
+                        preflight.check(get, MINIMUM, "", "", "test-system", "proto")
+                    else:
+                        with self.assertRaises(ValueError):
+                            preflight.check(
+                                get, MINIMUM, "", "", "test-system", "proto"
+                            )
+                    values = chart / "values.json"
+                    values.write_text(
+                        json.dumps(
+                            {
+                                "minimum": MINIMUM,
+                                "deployments": [controller],
+                                "crds": crds,
+                            }
+                        )
+                    )
+                    result = subprocess.run(
+                        [
+                            "helm",
+                            "template",
+                            "proto",
+                            str(chart),
+                            "--namespace",
+                            "test-system",
+                            "--values",
+                            str(values),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        check=False,
+                    )
+                    self.assertEqual(
+                        result.returncode == 0, expected, result.stdout + result.stderr
+                    )
 
     def test_explicit_controller_reference(self):
         preflight.check(self.get, MINIMUM, "kuberay", "kuberay-operator")

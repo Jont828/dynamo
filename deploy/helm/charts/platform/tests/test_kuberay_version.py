@@ -105,7 +105,11 @@ class KubeRayVersionTest(unittest.TestCase):
         root = Path(directory) / "platform"
         (root / "templates").mkdir(parents=True)
         shutil.copy(ROOT / "values.yaml", root)
-        for name in ("kuberay-preflight.yaml", "validate-values.yaml"):
+        for name in (
+            "kuberay-preflight.yaml",
+            "validate-values.yaml",
+            "_kuberay-validation.tpl",
+        ):
             shutil.copy(ROOT / "templates" / name, root / "templates")
         shutil.copytree(ROOT / "files", root / "files", symlinks=True)
         operator = root / "charts/dynamo-operator"
@@ -139,10 +143,16 @@ class KubeRayVersionTest(unittest.TestCase):
 
             # Keep KubeRay disabled, as it is for an externally managed installation.
             source = self.helm(
-                "template", "dynamo", str(root), "--set", "global.kuberay.enabled=true"
+                "template",
+                "dynamo",
+                str(root),
+                "--is-upgrade",
+                "--set",
+                "global.kuberay.enabled=true",
             )
             self.assertIn(f'            - "{minimum}"\n', source)
             self.assertNotIn(bundled, source)
+            self.assertIn("check-kuberay-compatibility", source)
 
             self.helm("package", str(root), "--destination", directory)
             archive = Path(directory) / "platform-0.0.0.tgz"
@@ -150,11 +160,13 @@ class KubeRayVersionTest(unittest.TestCase):
                 "template",
                 "dynamo",
                 str(archive),
+                "--is-upgrade",
                 "--set",
                 "global.kuberay.enabled=true",
             )
             self.assertIn(f'            - "{minimum}"\n', packaged)
             self.assertNotIn(bundled, packaged)
+            self.assertIn("check-kuberay-compatibility", packaged)
 
     def test_reused_values_without_kuberay_settings_do_not_install_kuberay(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -62,6 +62,7 @@ global:
     # When true, deploys the KubeRay operator cluster-wide. Integration is automatically enabled.
     # Leave false when KubeRay already runs in the cluster; set enabled instead.
     # Helm creates the bundled CRDs only on first install and never upgrades them.
+    # Live upgrades require both Ray CRDs to serve v1 before Helm records a new revision.
     # NOTE: For production environments, it is recommended to install KubeRay separately.
     install: false
     # -- EXPERIMENTAL: Whether to enable the operator's KubeRay integration (the kubeRay feature
@@ -99,6 +100,8 @@ dynamo-operator:
     deploymentName: ""
   kuberayPreflight:
     # -- Validate externally managed KubeRay before installing/upgrading the operator. Disable only with a separate compatibility gate.
+    # Bundled-to-external live upgrades validate during rendering instead of running the Job.
+    # The Helm caller must read Deployments and both Ray CRDs; see KubeRay Configuration.
     enabled: true
     # -- Image containing Python 3 (standard library only). Override for an internal registry.
     image: docker.io/library/python:3.12-slim

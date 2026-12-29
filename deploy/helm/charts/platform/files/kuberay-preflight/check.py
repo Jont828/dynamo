@@ -27,9 +27,20 @@ def bundled(item, release_namespace, release):
     # Report whether a Deployment is this release's bundled KubeRay. It still runs during the
     # pre-upgrade hook of the upgrade that turns off global.kuberay.install, which then deletes it.
     metadata = item["metadata"]
+    annotations = metadata.get("annotations", {})
+    if not (
+        annotations.get("meta.helm.sh/release-name")
+        and annotations.get("meta.helm.sh/release-namespace")
+    ):
+        # Do not treat a possibly owned controller with stripped annotations as external.
+        return (
+            metadata.get("namespace") == release_namespace
+            and metadata.get("labels", {}).get("app.kubernetes.io/instance") == release
+        )
     return (
         metadata.get("namespace") == release_namespace
-        and metadata.get("labels", {}).get("app.kubernetes.io/instance") == release
+        and annotations.get("meta.helm.sh/release-name") == release
+        and annotations.get("meta.helm.sh/release-namespace") == release_namespace
     )
 
 

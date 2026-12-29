@@ -324,7 +324,19 @@ There are two ways to enable KubeRay, controlled by which flag you uncomment in 
 > kubectl create -k "github.com/ray-project/kuberay/ray-operator/config/crd?ref=v1.7.1"
 > ```
 >
-> Use `kubectl create` rather than `kubectl apply`, because the RayJob CRD is too large for client-side apply. The Dynamo operator detects the RayJob API only at startup, so if you create the CRDs after the upgrade, restart the operator.
+> Live upgrades reject missing CRDs or a CRD that does not serve `ray.io/v1` before recording a new
+> Helm revision. Create or replace the CRDs as directed by the error, then retry. Use `kubectl create`
+> rather than `kubectl apply`, because the RayJob CRD is too large for client-side apply. If an older
+> chart already started the Dynamo operator without the CRDs, create them and restart the operator
+> so that it detects the RayJob API.
+
+When a live upgrade switches directly from bundled to external KubeRay, the chart checks the
+external controller during rendering instead of running the KubeRay preflight Job. A rejected
+transition leaves the Helm history and stored manifest unchanged. The Helm caller needs access to
+read the Ray CRDs and discover the relevant Deployments. Client-only rendering skips these live
+checks; use `helm upgrade --dry-run=server` to exercise them. See
+[KubeRay Configuration](https://github.com/ai-dynamo/dynamo/blob/main/deploy/helm/charts/platform/README.md#kuberay-configuration)
+for the permission scope, migration sequence, and recovery of an already-failed release.
 
 Verify KubeRay:
 
@@ -516,7 +528,9 @@ compatible external KubeRay. For example, it found no KubeRay controller or more
 tag below the minimum version or one it cannot verify, a CRD that is missing or does not serve
 `ray.io/v1`, or an incomplete rollout.
 
-Find the retained Job and inspect its logs, replacing `<job-name>` with the name from the first command:
+For a render-time rejection, use the error printed by Helm; no Job or release revision is created.
+For a Job failure, inspect the retained Job's logs, replacing `<job-name>` with the name from the
+first command:
 
 ```bash
 kubectl get jobs -n $NAMESPACE | grep check-kuberay-compatibility

@@ -145,7 +145,7 @@ gate (`orchestrators.kubeRay.enabled`), which no operator feature uses yet. Both
 **Action:** Follow [KubeRay Configuration](#kuberay-configuration). Prefer an existing or separately
 installed KubeRay. Install the bundled one only on clusters without KubeRay, and before enabling it
 on an existing release, create its CRDs, because Helm installs a subchart's CRDs only on first
-install.
+install. Live upgrades reject missing or unserved Ray APIs before recording a new Helm revision.
 
 **Existing deployments:** Unchanged unless one of the settings is enabled.
 
@@ -161,7 +161,10 @@ nightly, commit, forked, and digest-only image tags fail. For a missing CRD, the
 `kubectl create -k` command for the controller's KubeRay version; for a CRD that does not serve
 `ray.io/v1`, the `kubectl replace -k` command. The Job ignores this release's own bundled KubeRay,
 which the upgrade that turns off `global.kuberay.install` deletes, and fails when it finds no other
-controller. To resolve ambiguous discovery, select the controller explicitly:
+controller. When a live upgrade removes this release's bundled controller, the chart performs the
+same checks during rendering instead of running the KubeRay Job. An invalid transition then leaves
+the release history and stored manifest unchanged. To resolve ambiguous discovery, select the
+controller explicitly:
 
 ```yaml
 dynamo-operator:
@@ -940,12 +943,47 @@ external one, because the upgrade that turns off `global.kuberay.install` delete
 2. Install KubeRay separately.
 3. Upgrade with `global.kuberay.enabled=true`.
 
+If a compatible external controller already runs with distinct resource names and an appropriate
+watch scope, a direct upgrade to `install=false, enabled=true` is supported. Before recording a
+revision, a live upgrade validates the external Deployment, release image version, rollout, and
+Ray APIs. It uses the same selectors and compatibility policy as the external preflight Job and
+omits that Job for this transition. Ordinary external installs and upgrades retain the Job.
+
+Live KubeRay upgrades require the Helm caller to list Deployments in the release namespace.
+Bundled upgrades also require `get` access to the `rayclusters.ray.io` and `rayjobs.ray.io` CRDs.
+Direct bundled-to-external upgrades require those CRD reads plus `get` access to the selected
+external Deployment, or `list` access in the configured namespace (all namespaces if none is
+selected). Missing permissions reject rendering. These permissions belong to the Helm caller,
+separately from the preflight Job's ServiceAccount.
+
+The guard identifies this release's bundle by its Deployment's Helm ownership annotations. If
+those annotations are incomplete but its release label still matches, restore the verified
+ownership metadata before changing modes. If the entire Deployment has been deleted, restore the
+known-good bundled release before migrating; a Deployment lookup cannot detect orphaned bundle
+RBAC.
+
+Client-only `helm template` and `--dry-run=client` do not query the cluster and retain the external
+Job in rendered output. Use `helm upgrade --dry-run=server` for the live checks. The checks validate
+a snapshot; they do not reserve the external controller or protect against later changes or
+unrelated hook and apply failures.
+
+For a release already left failed by an older chart's bundled-to-external hook, first upgrade with
+the known-good bundled values (`install=true, enabled=false`) using the fixed chart. This restores
+the stored manifest before a later migration or uninstall. The new guard does not repair existing
+failed history. Helm rollback replays stored manifests without rerunning template validation; after
+a successful migration, coordinate the external controller before rolling back to a bundled
+revision to avoid two controllers watching the same Ray resources.
+
 Helm creates the bundled KubeRay CRDs only when the release is first installed, and never upgrades
 or deletes them. Before you add `global.kuberay.install=true` to an existing release, create them:
 
 ```bash
 kubectl create -k "github.com/ray-project/kuberay/ray-operator/config/crd?ref=v1.7.1"
 ```
+
+Live bundled upgrades reject either missing CRD or a CRD that does not serve `ray.io/v1` before
+creating a revision. Create or replace the CRDs as directed by the error, then retry. Disabling the
+external preflight Job does not bypass this bundled prerequisite.
 
 Before upgrading to a chart that bundles a newer KubeRay, replace the CRDs with that version's:
 
@@ -957,9 +995,9 @@ Use `kubectl create` and `kubectl replace` rather than `kubectl apply`, because 
 too large for client-side apply. For the same reason, Argo CD must sync the KubeRay CRDs with the
 `ServerSideApply=true` or `Replace=true` sync option.
 
-The operator detects the RayJob API only at startup, so restart it after creating the CRDs. If the
-integration is enabled but the API is missing, the operator still starts, leaves the integration
-off, and logs an error.
+The operator detects the RayJob API only at startup. If an older chart already started it without
+the CRDs, create the CRDs and restart the operator. At runtime, an enabled integration whose API
+is missing remains off and logs an error.
 
 To place the Ray pods of a bundled KubeRay in KAI Scheduler queues, enable KubeRay's KAI
 integration. KubeRay then sets the `kai-scheduler` scheduler name on Ray pods and copies the

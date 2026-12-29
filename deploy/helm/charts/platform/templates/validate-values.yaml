@@ -185,6 +185,8 @@ Replace --reuse-values with --reset-then-reuse-values (Helm 3.14 or later), or k
 ` }}
 {{- end }}
 
+{{- include "dynamo-platform.kuberay.validateUpgrade" . }}
+
 {{/*
   NOTE: dynamo-operator subchart values (e.g. dynamo-operator.nats.enabled,
   dynamo-operator.webhook.enabled) are validated in the operator subchart's
